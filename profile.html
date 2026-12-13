@@ -460,6 +460,19 @@
         <i data-lucide="shield" class="w-4 h-4"></i>
         <span>Trust & Security</span>
       </button>
+
+      <button 
+        @click="activeTab = 'devices'; loadSessions()" 
+        type="button" 
+        class="flex items-center gap-2 py-3 px-4 border-b-2 font-heading font-semibold text-sm transition-all whitespace-nowrap cursor-pointer"
+        :class="activeTab === 'devices' ? 'border-indigo-500 text-slate-900 dark:text-white font-bold' : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'">
+        <i data-lucide="laptop" class="w-4 h-4 text-indigo-500"></i>
+        <span>Security &amp; Devices</span>
+        <span 
+          x-show="sessions.length > 0" 
+          class="text-xs px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 font-bold" 
+          x-text="sessions.length">0</span>
+      </button>
     </div>
 
     <!-- ======================================================================= -->
@@ -820,6 +833,172 @@
     </div>
 
     <!-- ======================================================================= -->
+    <!-- TAB 4B: SECURITY & DEVICES (MULTI-DEVICE SESSION MANAGEMENT)            -->
+    <!-- ======================================================================= -->
+    <div x-show="activeTab === 'devices'" class="space-y-6" style="display: none;">
+      <div class="card rounded-3xl bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-8 shadow-xl shadow-slate-200/40 dark:shadow-none space-y-6">
+        
+        <!-- Header & Prominent "Log Out of All Other Devices" CTA -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200/70 dark:border-slate-800/80">
+          <div class="space-y-1">
+            <h3 class="font-heading font-bold text-lg sm:text-xl text-slate-900 dark:text-white flex items-center gap-2">
+              <span class="w-9 h-9 rounded-2xl bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                <i data-lucide="shield-alert" class="w-5 h-5"></i>
+              </span>
+              <span>Active Devices &amp; Sessions</span>
+            </h3>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+              Review devices signed in to your JhoomRahi account and remotely log out any unfamiliar sessions.
+            </p>
+          </div>
+
+          <div class="flex items-center gap-2.5 flex-wrap shrink-0">
+            <button
+              @click="loadSessions()"
+              :disabled="sessionsLoading"
+              type="button"
+              class="btn btn-secondary text-xs py-2.5 px-3.5 rounded-2xl flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              aria-label="Refresh active devices">
+              <span class="inline-flex" :class="{ 'animate-spin': sessionsLoading }">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              </span>
+              <span>Refresh</span>
+            </button>
+
+            <button
+              @click="handleRevokeOtherSessions()"
+              :disabled="revokingAllSessions || sessionsLoading || otherSessionsCount === 0"
+              type="button"
+              class="btn bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-700 hover:to-rose-600 text-white border border-rose-500/40 shadow-lg shadow-rose-500/20 text-xs sm:text-sm py-2.5 px-4 rounded-2xl flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
+              <span class="inline-flex" :class="{ 'animate-pulse': revokingAllSessions }">
+                <i data-lucide="log-out" class="w-4 h-4"></i>
+              </span>
+              <span x-text="revokingAllSessions ? 'Logging Out...' : 'Log Out of All Other Devices'">Log Out of All Other Devices</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Loading Skeleton State -->
+        <template x-if="sessionsLoading && sessions.length === 0">
+          <div class="space-y-3">
+            <template x-for="n in 3" :key="n">
+              <div class="p-4 rounded-2xl bg-slate-100/70 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 animate-pulse flex items-center justify-between gap-4">
+                <div class="flex items-center gap-3.5 flex-1">
+                  <div class="w-11 h-11 rounded-2xl bg-slate-200 dark:bg-slate-700 shrink-0"></div>
+                  <div class="space-y-2 flex-1 max-w-md">
+                    <div class="h-3.5 bg-slate-200 dark:bg-slate-700 rounded-lg w-48"></div>
+                    <div class="h-3 bg-slate-200 dark:bg-slate-700 rounded-lg w-64"></div>
+                  </div>
+                </div>
+                <div class="h-9 w-24 rounded-xl bg-slate-200 dark:bg-slate-700"></div>
+              </div>
+            </template>
+          </div>
+        </template>
+
+        <!-- Error State Banner -->
+        <template x-if="sessionsError && !sessionsLoading">
+          <div class="p-4 sm:p-5 rounded-2xl bg-rose-50/80 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-500 shrink-0"></i>
+              <div>
+                <p class="text-sm font-bold text-rose-800 dark:text-rose-200">Could not load active devices</p>
+                <p class="text-xs text-rose-600 dark:text-rose-300" x-text="sessionsError"></p>
+              </div>
+            </div>
+            <button
+              @click="loadSessions()"
+              type="button"
+              class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors shrink-0 cursor-pointer">
+              Try Again
+            </button>
+          </div>
+        </template>
+
+        <!-- Active Devices List -->
+        <template x-if="!sessionsLoading && !sessionsError && sessions.length > 0">
+          <div class="space-y-3">
+            <template x-for="session in sessions" :key="session.id">
+              <div
+                class="p-4 sm:p-5 rounded-2xl backdrop-blur-md border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                :class="session.isCurrent
+                  ? 'bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-200/90 dark:border-indigo-800/70 shadow-sm'
+                  : 'bg-slate-50/80 dark:bg-slate-800/45 border-slate-200/80 dark:border-slate-700/60 hover:border-slate-300 dark:hover:border-slate-600'">
+                
+                <div class="flex items-start sm:items-center gap-3.5 min-w-0">
+                  <div
+                    class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+                    :class="session.isCurrent
+                      ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/25'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700'">
+                    <i :data-lucide="parseDeviceInfo(session.userAgent).icon" class="w-5 h-5"></i>
+                  </div>
+
+                  <div class="min-w-0 space-y-1">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <h4 class="font-heading font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate" x-text="parseDeviceInfo(session.userAgent).label"></h4>
+                      <span
+                        x-show="session.isCurrent"
+                        class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-lime-400/25 text-lime-800 dark:text-lime-300 border border-lime-400/40 text-[11px] font-bold">
+                        <span class="w-1.5 h-1.5 rounded-full bg-lime-500 animate-pulse"></span>
+                        <span>Current Device</span>
+                      </span>
+                    </div>
+
+                    <p
+                      class="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-xl"
+                      :title="session.userAgent || 'Unknown User-Agent'"
+                      x-text="session.userAgent || 'Unknown User-Agent'"></p>
+
+                    <div class="flex items-center gap-3 flex-wrap text-xs text-slate-500 dark:text-slate-400 pt-0.5">
+                      <span class="inline-flex items-center gap-1">
+                        <i data-lucide="globe" class="w-3.5 h-3.5 text-indigo-500"></i>
+                        <span x-text="'IP: ' + (session.ipAddress || 'Unknown')"></span>
+                      </span>
+                      <span>•</span>
+                      <span class="inline-flex items-center gap-1" :title="formatExactTime(session.lastActiveAt)">
+                        <i data-lucide="clock" class="w-3.5 h-3.5 text-emerald-500"></i>
+                        <span x-text="'Last active: ' + formatSessionTime(session.lastActiveAt)"></span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-end shrink-0">
+                  <button
+                    @click="handleRevokeSession(session)"
+                    :disabled="revokingSessionId === session.id || revokingAllSessions"
+                    type="button"
+                    class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer border"
+                    :class="session.isCurrent
+                      ? 'bg-white/90 dark:bg-slate-900/80 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/50'
+                      : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-900/50 hover:bg-rose-600 hover:text-white dark:hover:bg-rose-600'">
+                    <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+                    <span x-text="revokingSessionId === session.id ? 'Logging Out...' : 'Log Out'">Log Out</span>
+                  </button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </template>
+
+        <!-- Empty Devices State -->
+        <template x-if="!sessionsLoading && !sessionsError && sessions.length === 0">
+          <div class="p-8 sm:p-10 text-center rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 bg-white/50 dark:bg-slate-900/40 space-y-2.5">
+            <div class="w-12 h-12 mx-auto rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+              <i data-lucide="laptop" class="w-6 h-6"></i>
+            </div>
+            <h4 class="font-heading font-bold text-slate-900 dark:text-white text-sm sm:text-base">No active device sessions found</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              Log in again if your session recently expired or was revoked from another device.
+            </p>
+          </div>
+        </template>
+
+      </div>
+    </div>
+
+    <!-- ======================================================================= -->
     <!-- TAB 5: LINKEDIN-STYLE CONNECTIONS & REQUESTS                            -->
     <!-- ======================================================================= -->
     <div x-show="activeTab === 'connections'" class="space-y-8" style="display: none;">
@@ -1101,6 +1280,11 @@
         savedPGsList: [],
         joinedTrips: [],
         joinedTripsList: [],
+        sessions: [],
+        sessionsLoading: false,
+        sessionsError: "",
+        revokingSessionId: null,
+        revokingAllSessions: false,
         openEditModal: false,
         editForm: {
           name: "",
@@ -1255,10 +1439,16 @@
             }
           }
 
-          // Check if tab is requested via URL query ?tab=connections
+          // Load active device sessions
+          if (authUser) {
+            await this.loadSessions();
+          }
+
+          // Check if tab is requested via URL query ?tab=connections|devices|...
           const urlParams = new URLSearchParams(window.location.search);
-          if (urlParams.get("tab") === "connections") {
-            this.activeTab = "connections";
+          const requestedTab = urlParams.get("tab");
+          if (["connections", "saved", "activity", "preferences", "trust", "devices"].includes(requestedTab)) {
+            this.activeTab = requestedTab;
           }
 
           this.$nextTick(() => {
@@ -1424,6 +1614,140 @@
 
         showCoinsToast() {
           showToast(`🪙 JhoomCoins: ${this.coinBalance}. Redeem for PG deposit discounts and trip vouchers!`, "info");
+        },
+
+        get otherSessionsCount() {
+          return this.sessions.filter((s) => !s.isCurrent).length;
+        },
+
+        parseDeviceInfo(userAgent) {
+          const ua = String(userAgent || "");
+          if (!ua) {
+            return { label: "Unknown Device", icon: "globe" };
+          }
+
+          let browser = "Browser";
+          if (/Edg\//i.test(ua)) browser = "Microsoft Edge";
+          else if (/OPR\/|Opera/i.test(ua)) browser = "Opera";
+          else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = "Chrome";
+          else if (/Firefox\//i.test(ua)) browser = "Firefox";
+          else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = "Safari";
+
+          let os = "Unknown OS";
+          let icon = "monitor";
+          if (/iPhone/i.test(ua)) {
+            os = "iPhone";
+            icon = "smartphone";
+          } else if (/iPad/i.test(ua)) {
+            os = "iPad";
+            icon = "tablet";
+          } else if (/Android/i.test(ua)) {
+            os = "Android";
+            icon = "smartphone";
+          } else if (/Windows/i.test(ua)) {
+            os = "Windows";
+            icon = "monitor";
+          } else if (/Macintosh|Mac OS X/i.test(ua)) {
+            os = "macOS";
+            icon = "laptop";
+          } else if (/Linux/i.test(ua)) {
+            os = "Linux";
+            icon = "monitor";
+          }
+
+          return { label: `${browser} on ${os}`, icon };
+        },
+
+        formatSessionTime(dateInput) {
+          if (!dateInput) return "Unknown";
+          const date = new Date(dateInput);
+          if (Number.isNaN(date.getTime())) return "Unknown";
+
+          const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+          if (diffSec < 60) return "Active now";
+          if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+          if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+          if (diffSec < 7 * 86400) return `${Math.floor(diffSec / 86400)}d ago`;
+          return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+        },
+
+        formatExactTime(dateInput) {
+          if (!dateInput) return "";
+          const date = new Date(dateInput);
+          if (Number.isNaN(date.getTime())) return "";
+          return date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+        },
+
+        async loadSessions() {
+          if (typeof getActiveSessions !== "function") return;
+          this.sessionsLoading = true;
+          this.sessionsError = "";
+
+          try {
+            const data = await getActiveSessions();
+            const list = Array.isArray(data?.sessions) ? data.sessions : [];
+            this.sessions = [...list].sort((a, b) => (b.isCurrent ? 1 : 0) - (a.isCurrent ? 1 : 0));
+          } catch (err) {
+            this.sessionsError = err?.message || "Unable to fetch active sessions.";
+          } finally {
+            this.sessionsLoading = false;
+            this.$nextTick(() => initLucideIcons());
+          }
+        },
+
+        async handleRevokeSession(session) {
+          if (!session?.id || this.revokingSessionId || this.revokingAllSessions) return;
+          if (typeof revokeSession !== "function") return;
+
+          this.revokingSessionId = session.id;
+          try {
+            const result = await revokeSession(session.id);
+            if (result?.revokedCurrentSession || session.isCurrent) {
+              if (typeof showToast === "function") {
+                showToast("Current session logged out. Redirecting to login...", "info");
+              }
+              sessionStorage.clear();
+              setTimeout(() => {
+                window.location.replace("login.html");
+              }, 500);
+              return;
+            }
+
+            this.sessions = this.sessions.filter((s) => s.id !== session.id);
+            if (typeof showToast === "function") {
+              showToast("Device logged out successfully.", "success");
+            }
+          } catch (err) {
+            // Error toast is surfaced automatically by apiRequest
+          } finally {
+            this.revokingSessionId = null;
+            this.$nextTick(() => initLucideIcons());
+          }
+        },
+
+        async handleRevokeOtherSessions() {
+          if (this.revokingAllSessions || this.sessionsLoading || this.otherSessionsCount === 0) return;
+          if (typeof revokeOtherSessions !== "function") return;
+
+          this.revokingAllSessions = true;
+          try {
+            const result = await revokeOtherSessions();
+            this.sessions = this.sessions.filter((s) => s.isCurrent);
+            const count = Number(result?.revokedCount ?? 0);
+            if (typeof showToast === "function") {
+              showToast(
+                count > 0
+                  ? `Logged out of ${count} other device(s).`
+                  : "All other device sessions have been logged out.",
+                "success"
+              );
+            }
+          } catch (err) {
+            // Error toast is surfaced automatically by apiRequest
+          } finally {
+            this.revokingAllSessions = false;
+            this.$nextTick(() => initLucideIcons());
+          }
         },
 
         logout() {

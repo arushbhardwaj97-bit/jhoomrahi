@@ -13,6 +13,7 @@ const {
   clearAuthCookies,
 } = require('../utils/jwt');
 const { SAFE_USER_SELECT } = require('../middlewares/authMiddleware');
+const { disconnectUserSessions } = require('../socket');
 
 const BCRYPT_SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS) || 12;
 
@@ -221,6 +222,9 @@ const logout = asyncHandler(async (req, res) => {
   const sessionId = extractSessionIdFromCookies(req.cookies);
   if (sessionId) {
     await prisma.session.deleteMany({ where: { id: sessionId } }).catch(() => {});
+    if (req.user?.id) {
+      disconnectUserSessions(req.user.id, { sessionId });
+    }
   }
 
   clearAuthCookies(res);
@@ -357,6 +361,7 @@ const resetPassword = asyncHandler(async (req, res, next) => {
     }),
   ]);
 
+  disconnectUserSessions(user.id);
   clearAuthCookies(res);
 
   return res.status(200).json({
@@ -421,6 +426,8 @@ const revokeSession = asyncHandler(async (req, res, next) => {
     where: { id: existingSession.id },
   });
 
+  disconnectUserSessions(req.user.id, { sessionId: existingSession.id });
+
   const revokedCurrentSession = existingSession.id === req.sessionId;
   if (revokedCurrentSession) {
     clearAuthCookies(res);
@@ -450,6 +457,8 @@ const revokeOtherSessions = asyncHandler(async (req, res) => {
       id: { not: req.sessionId },
     },
   });
+
+  disconnectUserSessions(req.user.id, { excludeSessionId: req.sessionId });
 
   return res.status(200).json({
     success: true,

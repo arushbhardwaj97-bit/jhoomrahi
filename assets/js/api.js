@@ -1185,6 +1185,62 @@ async function updateMyProfile(profileData) {
 }
 
 /* ========================================================================= */
+/* 6B. MULTI-DEVICE SESSION MANAGEMENT APIS                                  */
+/* ========================================================================= */
+
+/**
+ * Lists all active device sessions for the authenticated user.
+ * Route: GET /api/v1/users/sessions
+ *
+ * @async
+ * @function getActiveSessions
+ * @returns {Promise<{sessions: Array, currentSessionId: string|null}>}
+ */
+async function getActiveSessions() {
+  const res = await apiRequest("/users/sessions", {
+    method: "GET",
+    fallbackToast: "Failed to load active devices. Please try again.",
+  });
+  return {
+    sessions: res?.data?.sessions || [],
+    currentSessionId: res?.data?.currentSessionId || null,
+  };
+}
+
+/**
+ * Revokes a specific active device session by ID.
+ * Route: DELETE /api/v1/users/sessions/:id
+ *
+ * @async
+ * @function revokeSession
+ * @param {string} id - Session UUID
+ * @returns {Promise<Object>}
+ */
+async function revokeSession(id) {
+  const res = await apiRequest(`/users/sessions/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    fallbackToast: "Failed to log out of device. Please try again.",
+  });
+  return res?.data || res;
+}
+
+/**
+ * Revokes all active device sessions except the current one.
+ * Route: DELETE /api/v1/users/sessions
+ *
+ * @async
+ * @function revokeOtherSessions
+ * @returns {Promise<Object>}
+ */
+async function revokeOtherSessions() {
+  const res = await apiRequest("/users/sessions", {
+    method: "DELETE",
+    fallbackToast: "Failed to log out of other devices. Please try again.",
+  });
+  return res?.data || res;
+}
+
+/* ========================================================================= */
 /* 7. CONNECTIONS APIS                                                       */
 /* ========================================================================= */
 

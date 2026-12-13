@@ -2,7 +2,7 @@ const { Server } = require('socket.io');
 const { z } = require('zod');
 const prisma = require('./config/db');
 const { verifyAccessToken } = require('./utils/jwt');
-const { SAFE_USER_SELECT } = require('./middlewares/authMiddleware');
+const { SAFE_USER_SELECT, resolveAuthenticatedSession } = require('./middlewares/authMiddleware');
 const { PUBLIC_USER_SELECT } = require('./utils/userSelect');
 
 let ioInstance = null;
@@ -211,19 +211,22 @@ const ensureParticipantsInRoom = (io, chatId, participantIds) => {
 };
 
 /**
- * Emits a socket event to all active sockets belonging to a user.
+ * Emits a socket event to all active sockets belonging to a user,
+ * optionally excluding a specific socket ID (e.g., the originating device).
  * @param {import('socket.io').Server} io
  * @param {string} targetUserId
  * @param {string} event
  * @param {any} data
+ * @param {string|null} [excludeSocketId=null]
  * @returns {boolean} True if at least one active socket received the event
  */
-const emitToUser = (io, targetUserId, event, data) => {
+const emitToUser = (io, targetUserId, event, data, excludeSocketId = null) => {
   const socketIds = onlineUsers.get(targetUserId);
   if (!socketIds || socketIds.size === 0) return false;
 
   let delivered = false;
   for (const socketId of socketIds) {
+    if (excludeSocketId && socketId === excludeSocketId) continue;
     const targetSocket = io.sockets.sockets.get(socketId);
     if (targetSocket) {
       targetSocket.emit(event, data);
@@ -231,6 +234,35 @@ const emitToUser = (io, targetUserId, event, data) => {
     }
   }
   return delivered;
+};
+
+/**
+ * Disconnects live Socket.io connections belonging to revoked device sessions.
+ * @param {string} userId
+ * @param {{ sessionId?: string, excludeSessionId?: string }} [options]
+ */
+const disconnectUserSessions = (userId, options = {}) => {
+  if (!ioInstance || !userId) return;
+  const socketIds = onlineUsers.get(userId);
+  if (!socketIds || socketIds.size === 0) return;
+
+  const { sessionId = null, excludeSessionId = null } = options;
+
+  for (const socketId of Array.from(socketIds)) {
+    const targetSocket = ioInstance.sockets.sockets.get(socketId);
+    if (!targetSocket) continue;
+
+    const matchesTarget = sessionId && targetSocket.sessionId === sessionId;
+    const matchesOthers = excludeSessionId && targetSocket.sessionId !== excludeSessionId;
+    const matchesAll = !sessionId && !excludeSessionId;
+
+    if (matchesTarget || matchesOthers || matchesAll) {
+      targetSocket.emit('session_revoked', {
+        message: 'Your session was logged out from another device.',
+      });
+      targetSocket.disconnect(true);
+    }
+  }
 };
 
 /**
@@ -281,17 +313,14 @@ const initSocket = (httpServer) => {
       }
 
       const decoded = verifyAccessToken(token);
+      const resolved = await resolveAuthenticatedSession(decoded);
 
-      const user = await prisma.user.findUnique({
-        where: { id: decoded.sub },
-        select: SAFE_USER_SELECT,
-      });
-
-      if (!user) {
-        return next(new Error('The account associated with this session no longer exists.'));
+      if (!resolved) {
+        return next(new Error('Session is invalid or has been revoked. Please log in again.'));
       }
 
-      socket.user = user;
+      socket.user = resolved.user;
+      socket.sessionId = resolved.sessionId;
       return next();
     } catch (err) {
       if (err.name === 'TokenExpiredError') {
@@ -639,13 +668,26 @@ const initSocket = (httpServer) => {
 
         activeCallSockets.set(socket.id, { userId, peerId: receiverId, chatId });
 
-        emitToUser(io, receiverId, 'incoming_call', {
+        const delivered = emitToUser(io, receiverId, 'incoming_call', {
           callerId: userId,
           callerName: socket.user.name,
           callerAvatar: socket.user.avatar || null,
           chatId,
           offer,
         });
+
+        if (!delivered) {
+          activeCallSockets.delete(socket.id);
+          const offlinePayload = {
+            receiverId,
+            chatId,
+            reason: 'OFFLINE',
+            message: 'User is currently offline and cannot receive calls.',
+          };
+          socket.emit('call_unavailable', offlinePayload);
+          if (sendAck) sendAck({ success: false, ...offlinePayload });
+          return;
+        }
 
         if (sendAck) sendAck({ success: true });
       } catch (err) {
@@ -693,6 +735,20 @@ const initSocket = (httpServer) => {
         return;
       }
 
+      // Notify receiver's other logged-in devices/tabs so they stop ringing
+      emitToUser(
+        io,
+        userId,
+        'call_answered_elsewhere',
+        {
+          callerId,
+          chatId,
+          answeredBySocketId: socket.id,
+          message: 'Call answered on another device',
+        },
+        socket.id
+      );
+
       if (sendAck) sendAck({ success: true });
     });
 
@@ -709,6 +765,21 @@ const initSocket = (httpServer) => {
         chatId,
         reason: reason || 'rejected',
       });
+
+      // Clear ringing state across all of the receiver's other devices
+      emitToUser(
+        io,
+        userId,
+        'reject_call',
+        {
+          callerId,
+          receiverId: userId,
+          chatId,
+          reason: reason || 'rejected',
+          cancelledElsewhere: true,
+        },
+        socket.id
+      );
     });
 
     socket.on('ice_candidate', (payload = {}) => {
@@ -735,6 +806,21 @@ const initSocket = (httpServer) => {
         chatId,
         reason: reason || 'ended',
       });
+
+      // Clear active/ringing state across all of the caller/ender's other devices
+      emitToUser(
+        io,
+        userId,
+        'end_call',
+        {
+          fromUserId: userId,
+          targetId,
+          chatId,
+          reason: reason || 'ended',
+          syncedFromOtherDevice: true,
+        },
+        socket.id
+      );
     });
 
     socket.on('disconnect', (reason) => {
@@ -751,6 +837,19 @@ const initSocket = (httpServer) => {
             chatId: callEntry.chatId,
             reason: 'disconnected',
           });
+          emitToUser(
+            io,
+            userId,
+            'end_call',
+            {
+              fromUserId: userId,
+              targetId: callEntry.peerId,
+              chatId: callEntry.chatId,
+              reason: 'disconnected',
+              syncedFromOtherDevice: true,
+            },
+            socket.id
+          );
         }
       }
 
@@ -776,4 +875,5 @@ module.exports = {
   getIO,
   isUserOnline,
   containsPhoneNumber,
+  disconnectUserSessions,
 };

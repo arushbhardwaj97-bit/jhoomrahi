@@ -526,6 +526,22 @@ function chatApp() {
       socket.on("call_unavailable", (payload) => {
         this.handleCallUnavailable(payload);
       });
+
+      socket.on("call_answered_elsewhere", (payload) => {
+        this.handleCallAnsweredElsewhere(payload);
+      });
+
+      socket.on("session_revoked", (payload) => {
+        if (typeof showToast === "function") {
+          showToast(
+            payload?.message || "Your session was logged out from another device.",
+            "warning"
+          );
+        }
+        if (typeof window.logout === "function") {
+          setTimeout(() => window.logout(), 1200);
+        }
+      });
     },
 
     formatTimeLabel(dateInput) {
@@ -1504,6 +1520,10 @@ function chatApp() {
     handleIncomingCall(payload) {
       if (!payload?.callerId || !payload?.offer) return;
 
+      if (this.callState === "incoming" && this.callPeer?.id === payload.callerId) {
+        return;
+      }
+
       if (this.callState !== "idle") {
         if (this.socket && this.socket.connected) {
           this.socket.emit("reject_call", {
@@ -1644,6 +1664,16 @@ function chatApp() {
 
     handleCallRejected(payload) {
       if (this.callState === "idle") return;
+      if (payload?.cancelledElsewhere) {
+        if (payload?.callerId && this.callPeer?.id && payload.callerId !== this.callPeer.id) {
+          return;
+        }
+        if (typeof showToast === "function") {
+          showToast("Call declined on another device.", "info");
+        }
+        this.cleanupCallState();
+        return;
+      }
       const peerName = payload?.receiverName || this.callPeer?.name || "User";
       let msg = `${peerName} declined the call.`;
       if (payload?.reason === "busy") {
@@ -1653,6 +1683,17 @@ function chatApp() {
       }
       if (typeof showToast === "function") {
         showToast(msg, "info");
+      }
+      this.cleanupCallState();
+    },
+
+    handleCallAnsweredElsewhere(payload) {
+      if (this.callState !== "incoming") return;
+      if (payload?.callerId && this.callPeer?.id && payload.callerId !== this.callPeer.id) {
+        return;
+      }
+      if (typeof showToast === "function") {
+        showToast(payload?.message || "Call answered on another device", "info");
       }
       this.cleanupCallState();
     },
@@ -1684,6 +1725,13 @@ function chatApp() {
 
     handleRemoteEndCall(payload) {
       if (this.callState === "idle") return;
+      if (payload?.syncedFromOtherDevice) {
+        if (payload?.targetId && this.callPeer?.id && payload.targetId !== this.callPeer.id) {
+          return;
+        }
+        this.cleanupCallState();
+        return;
+      }
       if (payload?.fromUserId && this.callPeer?.id && payload.fromUserId !== this.callPeer.id) {
         return;
       }
