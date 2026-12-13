@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
-  <title>Rohan Deshmukh (@rohan_dev) — Member Profile | JhoomRahi</title>
+  <title>Member Profile | JhoomRahi</title>
   <meta name="description" content="View verified member profile, trust score, saved PG listings, joined travel squads, and roommate preferences on JhoomRahi.">
 
   <!-- Favicon -->
@@ -84,14 +84,14 @@
       </div>
 
       <!-- User Profile Header in Drawer -->
-      <div class="p-4 mx-4 mt-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-center gap-3">
-        <img src="https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff" alt="Rohan Deshmukh" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff';" loading="lazy">
+      <div class="p-4 mx-4 mt-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-center gap-3" data-drawer-user-header>
+        <img :src="user.avatar" :alt="user.name" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy">
         <div class="min-w-0 flex-1">
           <p class="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
-            <span>Rohan Deshmukh</span>
-            <i data-lucide="check-circle" class="w-3.5 h-3.5 text-indigo-500 shrink-0"></i>
+            <span x-text="user.name">Member</span>
+            <i x-show="user.isVerified" data-lucide="check-circle" class="w-3.5 h-3.5 text-indigo-500 shrink-0"></i>
           </p>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">SDE-1 @ Swiggy • Bengaluru</p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" x-text="[user.role, user.location].filter(Boolean).join(' • ')">Member</p>
         </div>
       </div>
 
@@ -136,15 +136,15 @@
       <div class="flex items-center justify-between gap-2 px-1">
         <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold">
           <span>🔥</span>
-          <span>3-Day Streak</span>
+          <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
         </div>
         <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold">
           <span>🪙</span>
-          <span>120 Coins</span>
+          <span x-text="coinBalance + ' Coins'">0 Coins</span>
         </div>
       </div>
       
-      <button type="button" onclick="localStorage.setItem('jhoomrahi_isLoggedIn', 'false'); localStorage.setItem('isLoggedIn', 'false'); sessionStorage.clear(); window.location.replace('login.html');" class="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-sm font-semibold transition-colors border border-rose-200/50 dark:border-rose-900/40 cursor-pointer" aria-label="Log out of account">
+      <button type="button" @click="logout()" class="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-sm font-semibold transition-colors border border-rose-200/50 dark:border-rose-900/40 cursor-pointer" aria-label="Log out of account">
         <i data-lucide="log-out" class="w-4 h-4 shrink-0"></i>
         <span>Log Out</span>
       </button>
@@ -242,7 +242,7 @@
           title="Daily Streak — Click to see streak perks"
           aria-label="View Daily Streak Perks">
           <span class="animate-pulse">🔥</span>
-          <span x-text="streakDays + '-Day Streak'">3-Day Streak</span>
+          <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
         </button>
 
         <!-- Coins Balance Badge -->
@@ -253,7 +253,7 @@
           title="Your JhoomCoins balance"
           aria-label="View JhoomCoins Balance">
           <span>🪙</span>
-          <span x-text="coinBalance + ' Coins'">120 Coins</span>
+          <span x-text="coinBalance + ' Coins'">0 Coins</span>
         </button>
 
         <!-- Theme Toggle -->
@@ -265,13 +265,13 @@
         <!-- User Profile Pill -->
         <div data-nav-auth-slot>
           <a href="profile.html" class="flex items-center gap-2.5 p-1.5 pr-3.5 rounded-2xl border border-indigo-400 dark:border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/40 shadow-xs shrink-0" aria-label="Current User Profile">
-            <img src="https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff" alt="Rohan Deshmukh" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff';" loading="lazy">
+            <img :src="user.avatar" :alt="user.name" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy">
             <div class="text-left text-xs leading-tight">
               <p class="font-bold text-slate-900 dark:text-white flex items-center gap-1">
-                <span>Rohan D.</span>
-                <i data-lucide="check-circle" class="w-3 h-3 text-indigo-500"></i>
+                <span x-text="user.name.split(' ')[0]">Member</span>
+                <i x-show="user.isVerified" data-lucide="check-circle" class="w-3 h-3 text-indigo-500"></i>
               </p>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">Bengaluru</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400" x-text="user.location || user.role">Member</p>
             </div>
           </a>
         </div>
@@ -303,7 +303,7 @@
       
       <!-- Top Decorative Mesh Gradient Banner -->
       <div class="absolute top-0 left-0 right-0 h-28 sm:h-36 bg-gradient-to-r from-indigo-500 via-purple-600 to-indigo-700 opacity-90"></div>
-      <div class="absolute top-4 right-4 flex items-center gap-2 z-10">
+      <div x-show="user.isVerified" class="absolute top-4 right-4 flex items-center gap-2 z-10">
         <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-white text-xs font-semibold border border-white/25">
           <i data-lucide="shield-check" class="w-3.5 h-3.5 text-lime-300"></i>
           <span>KYC Verified Member</span>
@@ -319,7 +319,7 @@
               :src="user.avatar" 
               :alt="user.name" 
               class="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl object-cover border-4 border-white dark:border-slate-900 shadow-xl bg-indigo-50"
-              onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff';"
+              onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';"
               loading="lazy">
             <span class="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-lime-400 border-2 border-white dark:border-slate-900 shadow-sm" title="Online now"></span>
           </div>
@@ -328,23 +328,21 @@
           <div class="space-y-1.5 min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <h1 class="text-2xl sm:text-3xl font-heading font-bold text-slate-900 dark:text-white tracking-tight break-words" x-text="user.name">
-                Rohan Deshmukh
+                Member
               </h1>
-              <i data-lucide="check-circle" class="w-5 h-5 text-indigo-500 shrink-0" title="Identity Verified"></i>
-              <span class="text-xs px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-200 dark:border-indigo-800" x-text="user.handle">
-                @rohan_dev
-              </span>
+              <i x-show="user.isVerified" data-lucide="check-circle" class="w-5 h-5 text-indigo-500 shrink-0" title="Identity Verified"></i>
+              <span x-show="user.handle" class="text-xs px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-200 dark:border-indigo-800" x-text="user.handle"></span>
             </div>
 
             <p class="text-sm font-medium text-slate-600 dark:text-slate-300 flex items-center gap-2 flex-wrap">
               <span class="flex items-center gap-1 text-slate-700 dark:text-slate-200 font-semibold">
                 <i data-lucide="briefcase" class="w-3.5 h-3.5 text-indigo-500"></i>
-                <span x-text="user.role">SDE-1 @ Swiggy</span>
+                <span x-text="user.role">Member</span>
               </span>
               <span>•</span>
               <span class="flex items-center gap-1 text-slate-500 dark:text-slate-400">
                 <i data-lucide="map-pin" class="w-3.5 h-3.5 text-rose-500"></i>
-                <span x-text="user.location">Koramangala, Bengaluru</span>
+                <span x-text="user.location || 'India'">India</span>
               </span>
             </p>
 
@@ -352,15 +350,15 @@
             <div class="flex flex-wrap items-center gap-2 pt-1">
               <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-xs">
                 <i data-lucide="award" class="w-4 h-4 text-emerald-600 dark:text-emerald-400"></i>
-                <span>98% Trust Score</span>
+                <span x-text="(user.trustScore ?? 50) + ' Trust Score'">50 Trust Score</span>
               </div>
               <div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold">
                 <span>🔥</span>
-                <span x-text="streakDays + '-Day Streak'">3-Day Streak</span>
+                <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
               </div>
               <div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-300/30 text-indigo-700 dark:text-indigo-300 text-xs font-bold">
                 <span>🪙</span>
-                <span x-text="coinBalance + ' Coins'">120 Coins</span>
+                <span x-text="coinBalance + ' Coins'">0 Coins</span>
               </div>
             </div>
           </div>
@@ -378,7 +376,6 @@
           </button>
 
           <button 
-            onclick="localStorage.setItem('jhoomrahi_isLoggedIn', 'false'); localStorage.setItem('isLoggedIn', 'false'); sessionStorage.clear(); window.location.replace('login.html');"
             @click="logout()" 
             type="button" 
             class="btn bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50 text-xs sm:text-sm py-2.5 px-4 rounded-2xl shadow-xs transition-all flex items-center gap-2 cursor-pointer"
@@ -393,19 +390,19 @@
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-6 mt-6 border-t border-slate-100 dark:border-slate-800/80">
         <div class="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
           <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Saved PGs</p>
-          <p class="text-xl sm:text-2xl font-heading font-bold text-slate-900 dark:text-white" x-text="savedPGs.length">1</p>
+          <p class="text-xl sm:text-2xl font-heading font-bold text-slate-900 dark:text-white" x-text="savedPGs.length">0</p>
         </div>
         <div class="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
           <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Joined Trips</p>
-          <p class="text-xl sm:text-2xl font-heading font-bold text-slate-900 dark:text-white" x-text="joinedTrips.length">1</p>
+          <p class="text-xl sm:text-2xl font-heading font-bold text-slate-900 dark:text-white" x-text="joinedTrips.length">0</p>
         </div>
         <div class="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
           <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Network Connections</p>
-          <p class="text-xl sm:text-2xl font-heading font-bold text-lime-600 dark:text-lime-400" x-text="connectionsData.connections.length">3</p>
+          <p class="text-xl sm:text-2xl font-heading font-bold text-lime-600 dark:text-lime-400" x-text="connectionsData.connections.length">0</p>
         </div>
         <div class="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
-          <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Profile Completeness</p>
-          <p class="text-xl sm:text-2xl font-heading font-bold text-slate-900 dark:text-white">96%</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Trust Score</p>
+          <p class="text-xl sm:text-2xl font-heading font-bold text-slate-900 dark:text-white" x-text="user.trustScore ?? 50">50</p>
         </div>
       </div>
     </div>
@@ -424,7 +421,7 @@
         <span 
           x-show="connectionsData.receivedRequests && connectionsData.receivedRequests.length > 0" 
           class="text-xs px-2 py-0.5 rounded-full bg-lime-400 text-slate-950 font-bold" 
-          x-text="connectionsData.receivedRequests.length">2</span>
+          x-text="connectionsData.receivedRequests.length">0</span>
       </button>
 
       <button 
@@ -434,7 +431,7 @@
         :class="activeTab === 'saved' ? 'border-slate-900 dark:border-white text-slate-900 dark:text-white' : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'">
         <i data-lucide="bookmark" class="w-4 h-4"></i>
         <span>Saved Items</span>
-        <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300" x-text="savedPGs.length + joinedTrips.length">2</span>
+        <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300" x-text="savedPGs.length + joinedTrips.length">0</span>
       </button>
 
       <button 
@@ -650,61 +647,33 @@
           <span>Activity Timeline</span>
         </h3>
 
-        <div class="relative pl-6 sm:pl-8 border-l-2 border-indigo-200 dark:border-indigo-900/60 space-y-8">
-          
-          <!-- Activity Item 1 -->
-          <div class="relative group">
-            <div class="absolute -left-[31px] sm:-left-[39px] top-1 w-6 h-6 rounded-full bg-lime-500 border-4 border-white dark:border-slate-900 flex items-center justify-center shadow-xs"></div>
-            <div class="space-y-1">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-lime-50 dark:bg-lime-950/80 text-lime-700 dark:text-lime-300">Travel Squad</span>
-                <span class="text-xs text-slate-400">2 days ago</span>
-              </div>
-              <p class="text-sm font-semibold text-slate-900 dark:text-white">Joined "Spiti Valley Winter Roadtrip" squad</p>
-              <p class="text-xs text-slate-500 dark:text-slate-400">Confirmed seat with host Kabir Malhotra. Squad group chat unlocked in Chat hub.</p>
-            </div>
+        <template x-if="activities.length === 0">
+          <div class="p-8 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 space-y-2">
+            <i data-lucide="clock" class="w-8 h-8 text-slate-400 mx-auto"></i>
+            <h4 class="font-heading font-bold text-sm text-slate-800 dark:text-slate-200">No recent activity yet</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              Your PG inquiries, travel squad bookings, and community interactions will show up here.
+            </p>
           </div>
+        </template>
 
-          <!-- Activity Item 2 -->
-          <div class="relative group">
-            <div class="absolute -left-[31px] sm:-left-[39px] top-1 w-6 h-6 rounded-full bg-indigo-600 border-4 border-white dark:border-slate-900 flex items-center justify-center shadow-xs"></div>
-            <div class="space-y-1">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300">Stay Inquiry</span>
-                <span class="text-xs text-slate-400">4 days ago</span>
+        <template x-if="activities.length > 0">
+          <div class="relative pl-6 sm:pl-8 border-l-2 border-indigo-200 dark:border-indigo-900/60 space-y-8">
+            <template x-for="act in activities" :key="act.id">
+              <div class="relative group">
+                <div class="absolute -left-[31px] sm:-left-[39px] top-1 w-6 h-6 rounded-full bg-indigo-600 border-4 border-white dark:border-slate-900 flex items-center justify-center shadow-xs"></div>
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300" x-text="act.tag"></span>
+                    <span class="text-xs text-slate-400" x-text="act.timeAgo"></span>
+                  </div>
+                  <p class="text-sm font-semibold text-slate-900 dark:text-white" x-text="act.title"></p>
+                  <p class="text-xs text-slate-500 dark:text-slate-400" x-text="act.description"></p>
+                </div>
               </div>
-              <p class="text-sm font-semibold text-slate-900 dark:text-white">Inquired about "Greenwood Co-Living Single Suite"</p>
-              <p class="text-xs text-slate-500 dark:text-slate-400">Scheduled site inspection for this Sunday with landlord via verified in-app chat.</p>
-            </div>
+            </template>
           </div>
-
-          <!-- Activity Item 3 -->
-          <div class="relative group">
-            <div class="absolute -left-[31px] sm:-left-[39px] top-1 w-6 h-6 rounded-full bg-amber-500 border-4 border-white dark:border-slate-900 flex items-center justify-center shadow-xs"></div>
-            <div class="space-y-1">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300">Discover Upvote</span>
-                <span class="text-xs text-slate-400">1 week ago</span>
-              </div>
-              <p class="text-sm font-semibold text-slate-900 dark:text-white">Upvoted "The Hole in the Wall Cafe" in Koramangala</p>
-              <p class="text-xs text-slate-500 dark:text-slate-400">Rated best waffle & breakfast spot for remote dev sprint sessions.</p>
-            </div>
-          </div>
-
-          <!-- Activity Item 4 -->
-          <div class="relative group">
-            <div class="absolute -left-[31px] sm:-left-[39px] top-1 w-6 h-6 rounded-full bg-teal-500 border-4 border-white dark:border-slate-900 flex items-center justify-center shadow-xs"></div>
-            <div class="space-y-1">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/80 text-teal-700 dark:text-teal-300">JhoomRewards</span>
-                <span class="text-xs text-slate-400">2 weeks ago</span>
-              </div>
-              <p class="text-sm font-semibold text-slate-900 dark:text-white">Earned +50 Coins for complete work email verification</p>
-              <p class="text-xs text-slate-500 dark:text-slate-400">Swiggy employee verification passed. Added trusted developer badge to profile.</p>
-            </div>
-          </div>
-
-        </div>
+        </template>
       </div>
     </div>
 
@@ -712,73 +681,85 @@
     <!-- TAB 3: ROOMMATE VIBE & PREFERENCES                                      -->
     <!-- ======================================================================= -->
     <div x-show="activeTab === 'preferences'" class="space-y-6" style="display: none;">
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-        
-        <!-- Sleep & Daily Schedule -->
-        <div class="card rounded-3xl p-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-4">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              🌙
-            </div>
-            <div>
-              <h4 class="font-heading font-bold text-slate-900 dark:text-white text-base">Sleep Schedule</h4>
-              <p class="text-xs text-slate-500 dark:text-slate-400">Night Owl (1:00 AM - 8:30 AM)</p>
-            </div>
+      <template x-if="!roommateProfile">
+        <div class="p-8 sm:p-12 text-center rounded-3xl border border-dashed border-slate-300 dark:border-slate-800 bg-white/50 dark:bg-slate-900/40 space-y-3">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-2xl">
+            ✨
           </div>
-          <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-            Prefers a quiet room past midnight for coding & reading. Flexible with morning routines.
+          <h4 class="font-heading font-bold text-slate-900 dark:text-white text-base sm:text-lg">No roommate preferences set yet</h4>
+          <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+            Set your sleep schedule, food habits, cleanliness preference, and monthly budget to match with compatible flatmates.
           </p>
+          <a href="stay/roommate-match.html" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold transition-transform hover:scale-105 active:scale-95 shadow-md">
+            <i data-lucide="sliders" class="w-4 h-4"></i>
+            <span>Set Roommate Preferences</span>
+          </a>
         </div>
+      </template>
 
-        <!-- Cleanliness & Hygiene -->
-        <div class="card rounded-3xl p-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-4">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-lime-50 dark:bg-lime-950/70 text-lime-600 dark:text-lime-400 flex items-center justify-center">
-              ✨
+      <template x-if="roommateProfile">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <!-- Sleep & Daily Schedule -->
+          <div class="card rounded-3xl p-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-4">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                🌙
+              </div>
+              <div>
+                <h4 class="font-heading font-bold text-slate-900 dark:text-white text-base">Sleep Schedule</h4>
+                <p class="text-xs text-slate-500 dark:text-slate-400 capitalize" x-text="(roommateProfile.sleepHabit || 'Flexible').replace('_', ' ')"></p>
+              </div>
             </div>
-            <div>
-              <h4 class="font-heading font-bold text-slate-900 dark:text-white text-base">Cleanliness Standards</h4>
-              <p class="text-xs text-lime-600 dark:text-lime-400 font-semibold">9/10 (High Priority)</p>
-            </div>
+            <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300" x-text="roommateProfile.bio || 'Respectful of quiet hours and daily routines.'"></p>
           </div>
-          <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-            Believes in shared maid service, clean kitchen sink after cooking, and no shoes in bedrooms.
-          </p>
-        </div>
 
-        <!-- Food & Dietary Preferences -->
-        <div class="card rounded-3xl p-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-4">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-amber-50 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              🍳
+          <!-- Cleanliness & Hygiene -->
+          <div class="card rounded-3xl p-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-4">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-2xl bg-lime-50 dark:bg-lime-950/70 text-lime-600 dark:text-lime-400 flex items-center justify-center">
+                ✨
+              </div>
+              <div>
+                <h4 class="font-heading font-bold text-slate-900 dark:text-white text-base">Cleanliness Standards</h4>
+                <p class="text-xs text-lime-600 dark:text-lime-400 font-semibold capitalize" x-text="(roommateProfile.cleanliness || 'Moderate').replace('_', ' ')"></p>
+              </div>
             </div>
-            <div>
-              <h4 class="font-heading font-bold text-slate-900 dark:text-white text-base">Food & Kitchen Vibe</h4>
-              <p class="text-xs text-slate-500 dark:text-slate-400">Eggetarian / Non-Veg Friendly</p>
-            </div>
+            <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+              Shared common-area upkeep and mutual respect for personal space.
+            </p>
           </div>
-          <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-            Loves quick egg toast breakfast, Swiggy dinner orders, and weekend Biryani cooking experiments.
-          </p>
-        </div>
 
-        <!-- Budget & Location -->
-        <div class="card rounded-3xl p-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-4">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-teal-50 dark:bg-teal-950/70 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-              💰
+          <!-- Food & Dietary Preferences -->
+          <div class="card rounded-3xl p-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-4">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-2xl bg-amber-50 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                🍳
+              </div>
+              <div>
+                <h4 class="font-heading font-bold text-slate-900 dark:text-white text-base">Food &amp; Kitchen Vibe</h4>
+                <p class="text-xs text-slate-500 dark:text-slate-400 capitalize" x-text="(roommateProfile.foodHabit || 'Flexible').replace('_', ' ')"></p>
+              </div>
             </div>
-            <div>
-              <h4 class="font-heading font-bold text-slate-900 dark:text-white text-base">Budget Target</h4>
-              <p class="text-xs text-teal-600 dark:text-teal-400 font-semibold">₹14,000 - ₹18,000 / month</p>
-            </div>
+            <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+              Open to sharing kitchen basics and coordinating meals cleanly.
+            </p>
           </div>
-          <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-            Looking for 2BHK/3BHK shared flat in Koramangala 4th/5th Block or HSR Sector 2/3 with high-speed WiFi.
-          </p>
-        </div>
 
-      </div>
+          <!-- Budget & Location -->
+          <div class="card rounded-3xl p-6 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-4">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-2xl bg-teal-50 dark:bg-teal-950/70 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+                💰
+              </div>
+              <div>
+                <h4 class="font-heading font-bold text-slate-900 dark:text-white text-base">Budget Target</h4>
+                <p class="text-xs text-teal-600 dark:text-teal-400 font-semibold" x-text="'₹' + Number(roommateProfile.budget || 0).toLocaleString('en-IN') + ' / month'"></p>
+              </div>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300" x-text="'Preferred city: ' + (roommateProfile.city || user.location || 'India')"></p>
+          </div>
+        </div>
+      </template>
     </div>
 
     <!-- ======================================================================= -->
@@ -790,46 +771,29 @@
         <div>
           <h3 class="font-heading font-bold text-lg text-slate-900 dark:text-white flex items-center gap-2">
             <i data-lucide="shield-check" class="w-5 h-5 text-emerald-500"></i>
-            <span>Verified Credentials & Trust Badges</span>
+            <span>Verified Credentials &amp; Trust Badges</span>
           </h3>
           <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            JhoomRahi ensures member safety by verifying professional email domains and phone identity without sharing raw PII with other users.
+            JhoomRahi ensures member safety by verifying email domains and identity without sharing raw PII with other users.
           </p>
         </div>
 
         <div class="space-y-3">
           
-          <!-- Corporate Email -->
+          <!-- Account Email -->
           <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between gap-4">
             <div class="flex items-center gap-3 min-w-0">
               <div class="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                 <i data-lucide="mail" class="w-4 h-4"></i>
               </div>
               <div class="min-w-0">
-                <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">Corporate Email Verification</p>
-                <p class="text-xs text-slate-500 dark:text-slate-400 truncate">rohan.d***@swiggy.in (Verified Tech Domain)</p>
+                <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">Email Verification</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400 truncate" x-text="maskedEmail || 'No email on file'">No email on file</p>
               </div>
             </div>
-            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold shrink-0">
-              <i data-lucide="check" class="w-3.5 h-3.5"></i>
-              <span>Active</span>
-            </span>
-          </div>
-
-          <!-- Phone OTP -->
-          <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between gap-4">
-            <div class="flex items-center gap-3 min-w-0">
-              <div class="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                <i data-lucide="smartphone" class="w-4 h-4"></i>
-              </div>
-              <div class="min-w-0">
-                <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">Phone Number Authenticated</p>
-                <p class="text-xs text-slate-500 dark:text-slate-400 truncate">+91 98*** ***12 (Masked from public view)</p>
-              </div>
-            </div>
-            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold shrink-0">
-              <i data-lucide="check" class="w-3.5 h-3.5"></i>
-              <span>Active</span>
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold shrink-0" :class="user.isVerified ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'">
+              <i :data-lucide="user.isVerified ? 'check' : 'clock'" class="w-3.5 h-3.5"></i>
+              <span x-text="user.isVerified ? 'Verified' : 'Pending'">Pending</span>
             </span>
           </div>
 
@@ -841,12 +805,12 @@
               </div>
               <div class="min-w-0">
                 <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">DigiLocker / ID Card Check</p>
-                <p class="text-xs text-slate-500 dark:text-slate-400 truncate">Identity name matches registered profile</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400 truncate">Identity verification increases your Trust Score from 50 up to 100</p>
               </div>
             </div>
-            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold shrink-0">
-              <i data-lucide="check" class="w-3.5 h-3.5"></i>
-              <span>Active</span>
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold shrink-0" :class="user.isVerified ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-300'">
+              <i :data-lucide="user.isVerified ? 'check' : 'shield'" class="w-3.5 h-3.5"></i>
+              <span x-text="user.isVerified ? 'Active' : 'Not Verified'">Not Verified</span>
             </span>
           </div>
 
@@ -994,9 +958,15 @@
               <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs">
                 <span class="text-[11px] text-slate-400" x-text="'Connected ' + (conn.connectedSince || 'recently')"></span>
                 <div class="flex items-center gap-1.5">
-                  <a href="chat.html" class="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-slate-900 hover:bg-lime-400 transition-colors" title="Direct Message">
+                  <button
+                    type="button"
+                    @click="messageConnection(conn)"
+                    :disabled="messagingPeerId === (conn.peerId || conn.id)"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-600 hover:text-white font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    title="Direct Message">
                     <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
-                  </a>
+                    <span x-text="messagingPeerId === (conn.peerId || conn.id) ? 'Opening...' : 'Message'"></span>
+                  </button>
                   <button @click="removeConnection(conn.id)" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer" title="Remove Connection">
                     <i data-lucide="user-x" class="w-3.5 h-3.5"></i>
                   </button>
@@ -1094,10 +1064,8 @@
   <!-- ========================================================================= -->
   <!-- FOOTER (Minimal One-Line Copyright)                                         -->
   <!-- ========================================================================= -->
-  <footer class="mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 text-xs py-6 text-center">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6">
-      <p>© <span id="current-year">2026</span> JhoomRahi Inc. Built for Indian Students & Young Professionals.</p>
-    </div>
+  <footer class="mt-auto py-4 text-center text-[11px] text-slate-400 dark:text-slate-500">
+    © <span id="current-year">2026</span> JhoomRahi
   </footer>
 
   <!-- Mock Data & Core Scripts -->
@@ -1111,18 +1079,24 @@
     function profileApp() {
       return {
         user: {
-          name: "Rohan Deshmukh",
-          handle: "@rohan_dev",
-          role: "SDE-1 @ Swiggy",
-          location: "Koramangala, Bengaluru",
-          avatar: "https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff"
+          name: "Member",
+          handle: "",
+          email: "",
+          role: "Member",
+          location: "",
+          avatar: "https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff",
+          isVerified: false,
+          trustScore: 50
         },
-        streakDays: 3,
-        coinBalance: 120,
+        streakDays: 0,
+        coinBalance: 0,
+        activities: [],
+        roommateProfile: null,
         activeTab: "saved",
         savedSubFilter: "all",
         connectionsSubFilter: "all",
         connectionsData: { connections: [], receivedRequests: [], sentRequests: [] },
+        messagingPeerId: null,
         savedPGs: [],
         savedPGsList: [],
         joinedTrips: [],
@@ -1135,82 +1109,150 @@
           avatar: ""
         },
 
-        init() {
-          // Sync streak & coins
-          const storedStreak = localStorage.getItem("jhoomrahi_streak_days");
-          if (storedStreak) this.streakDays = parseInt(storedStreak, 10);
-          const storedCoins = localStorage.getItem("jhoomrahi_coin_balance");
-          if (storedCoins) this.coinBalance = parseInt(storedCoins, 10);
+        get maskedEmail() {
+          const email = this.user.email || "";
+          if (!email.includes("@")) return "";
+          const [local, domain] = email.split("@");
+          const visible = local.slice(0, 2);
+          return `${visible}***@${domain}`;
+        },
+
+        async init() {
+          // Fetch real authenticated user via getCurrentUser() / fetchCurrentAuthUser()
+          let authUser = null;
+          try {
+            if (typeof fetchCurrentAuthUser === "function") {
+              authUser = await fetchCurrentAuthUser();
+            } else if (typeof getCurrentUser === "function") {
+              authUser = await getCurrentUser();
+            }
+          } catch (err) {
+            authUser = window.__currentUser || null;
+          }
+
+          if (authUser) {
+            const fullName = String(authUser.name || "Member").trim();
+            const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName)}&background=6366f1&color=fff`;
+            const roleLabel = typeof formatRoleLabel === "function"
+              ? formatRoleLabel(authUser.role)
+              : (authUser.role || "Member");
+
+            this.user = {
+              id: authUser.id,
+              name: fullName,
+              handle: authUser.email ? `@${authUser.email.split("@")[0]}` : "",
+              email: authUser.email || "",
+              role: roleLabel,
+              location: authUser.city || "India",
+              avatar: authUser.avatar || fallbackAvatar,
+              isVerified: Boolean(authUser.isVerified),
+              trustScore: typeof authUser.trustScore === "number" ? authUser.trustScore : 50
+            };
+            document.title = `${fullName} — Member Profile | JhoomRahi`;
+          }
+
+          // Load Saved PGs from real backend API
+          if (authUser && typeof getSavedPGs === "function") {
+            try {
+              const savedRows = await getSavedPGs();
+              const normalized = (Array.isArray(savedRows) ? savedRows : []).map((pg) => ({
+                ...pg,
+                img: (Array.isArray(pg.images) && pg.images[0]) || "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600",
+                rent: typeof pg.rent === "number" ? `₹${pg.rent.toLocaleString("en-IN")}/mo` : (pg.rent || "₹0/mo")
+              }));
+              this.savedPGsList = normalized;
+              this.savedPGs = normalized.map((p) => p.id);
+            } catch (e) {
+              this.savedPGs = [];
+              this.savedPGsList = [];
+            }
+          } else {
+            this.savedPGs = [];
+            this.savedPGsList = [];
+          }
+
+          // Load Joined Trips from real backend API
+          if (authUser && typeof getJoinedTrips === "function") {
+            try {
+              const tripRows = await getJoinedTrips();
+              const normalizedTrips = (Array.isArray(tripRows) ? tripRows : []).map((trip) => {
+                const startD = trip.startDate ? new Date(trip.startDate) : null;
+                const dateLabel = startD && !Number.isNaN(startD.getTime())
+                  ? startD.toLocaleDateString("en-IN", { day: "numeric", month: "short" })
+                  : "Upcoming";
+                const goingCount = trip._count?.participants ?? (Array.isArray(trip.participants) ? trip.participants.length : 1);
+                return {
+                  ...trip,
+                  dest: trip.destination,
+                  dates: dateLabel,
+                  going: goingCount
+                };
+              });
+              this.joinedTripsList = normalizedTrips;
+              this.joinedTrips = normalizedTrips.map((t) => t.id);
+            } catch (e) {
+              this.joinedTrips = [];
+              this.joinedTripsList = [];
+            }
+          } else {
+            this.joinedTrips = [];
+            this.joinedTripsList = [];
+          }
 
           // Populate edit form
-          this.editForm = { ...this.user };
+          this.editForm = {
+            name: this.user.name,
+            role: this.user.role,
+            location: this.user.location,
+            avatar: this.user.avatar
+          };
 
-          // Load Saved PGs from localStorage
-          const rawSaved = localStorage.getItem("jhoomrahi_saved_pgs");
-          if (rawSaved) {
+          // Load Connections from backend API
+          if (authUser && typeof getConnections === "function") {
             try {
-              this.savedPGs = JSON.parse(rawSaved);
-            } catch (e) {
-              this.savedPGs = ["pg-blr-01"];
+              const rows = await getConnections();
+              const mapped = { connections: [], receivedRequests: [], sentRequests: [] };
+              (Array.isArray(rows) ? rows : []).forEach((row) => {
+                const isSender = row.senderId === authUser.id;
+                const peer = isSender ? row.receiver : row.sender;
+                if (!peer) return;
+                const peerName = peer.name || "Member";
+                const peerObj = {
+                  id: row.id,
+                  peerId: peer.id,
+                  name: peerName,
+                  handle: peer.email ? `@${peer.email.split("@")[0]}` : "",
+                  role: typeof formatRoleLabel === "function" ? formatRoleLabel(peer.role) : (peer.role || "Member"),
+                  location: peer.city || "India",
+                  avatar: peer.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(peerName)}&background=6366f1&color=fff`,
+                  mutuals: 0,
+                  connectedSince: "recently",
+                  timeAgo: "recently",
+                  verified: Boolean(peer.isVerified),
+                  isBackend: true
+                };
+                if (row.status === "ACCEPTED") {
+                  mapped.connections.push(peerObj);
+                } else if (row.status === "PENDING") {
+                  if (isSender) mapped.sentRequests.push({ ...peerObj, status: "pending" });
+                  else mapped.receivedRequests.push(peerObj);
+                }
+              });
+              this.connectionsData = mapped;
+            } catch (connErr) {
+              this.connectionsData = { connections: [], receivedRequests: [], sentRequests: [] };
             }
           } else {
-            // Default demo bookmark
-            this.savedPGs = ["pg-blr-01"];
-            localStorage.setItem("jhoomrahi_saved_pgs", JSON.stringify(this.savedPGs));
+            this.connectionsData = { connections: [], receivedRequests: [], sentRequests: [] };
           }
 
-          // Hydrate Saved PGs from FEATURED_PGS / STAY_LISTINGS
-          const pool = (typeof STAY_LISTINGS !== "undefined" ? STAY_LISTINGS : []).concat(
-            typeof FEATURED_PGS !== "undefined" ? FEATURED_PGS : []
-          );
-          this.savedPGsList = pool.filter(p => this.savedPGs.includes(p.id));
-          if (this.savedPGsList.length === 0 && this.savedPGs.length > 0) {
-            this.savedPGsList = [
-              {
-                id: "pg-blr-01",
-                title: "Greenwood Co-Living Single Suite",
-                area: "HSR Layout, Sector 2",
-                city: "Bengaluru",
-                rent: "₹14,500/mo",
-                img: "https://picsum.photos/seed/hsr_room_stay/800/600"
-              }
-            ];
-          }
-
-          // Load Joined Trips from localStorage
-          const rawTrips = localStorage.getItem("jhoomrahi_joined_trips");
-          if (rawTrips) {
+          // Load roommate preferences if the user has created a profile
+          if (authUser && typeof getMyRoommateProfile === "function") {
             try {
-              this.joinedTrips = JSON.parse(rawTrips);
-            } catch (e) {
-              this.joinedTrips = ["trip-spiti-01"];
+              this.roommateProfile = await getMyRoommateProfile();
+            } catch (rmErr) {
+              this.roommateProfile = null;
             }
-          } else {
-            this.joinedTrips = ["trip-spiti-01"];
-            localStorage.setItem("jhoomrahi_joined_trips", JSON.stringify(this.joinedTrips));
-          }
-
-          // Hydrate Joined Trips
-          const tripPool = (typeof TRAVEL_TRIPS !== "undefined" ? TRAVEL_TRIPS : []).concat(
-            typeof UPCOMING_TRIPS !== "undefined" ? UPCOMING_TRIPS : []
-          );
-          this.joinedTripsList = tripPool.filter(t => this.joinedTrips.includes(t.id));
-          if (this.joinedTripsList.length === 0 && this.joinedTrips.length > 0) {
-            this.joinedTripsList = [
-              {
-                id: "trip-spiti-01",
-                title: "Spiti Valley Winter Roadtrip",
-                dest: "Spiti Valley, Himachal Pradesh",
-                dates: "Dec 18 - Dec 26",
-                going: 4,
-                img: "https://picsum.photos/seed/spiti_snow_mountains/800/600"
-              }
-            ];
-          }
-
-          // Load Connections data from localStorage / helper
-          if (typeof getConnectionsData === "function") {
-            this.connectionsData = getConnectionsData();
           }
 
           // Check if tab is requested via URL query ?tab=connections
@@ -1224,21 +1266,30 @@
           });
         },
 
-        acceptRequest(req) {
+        async acceptRequest(req) {
           if (!req) return;
+          if (req.isBackend && typeof respondToConnection === "function") {
+            try {
+              await respondToConnection(req.id, "ACCEPTED");
+            } catch (e) {
+              return;
+            }
+          }
           this.connectionsData.receivedRequests = this.connectionsData.receivedRequests.filter(r => r.id !== req.id);
           this.connectionsData.connections.unshift({
             id: req.id,
+            peerId: req.peerId,
             name: req.name,
             handle: req.handle || ("@" + req.name.toLowerCase().replace(/\s+/g, '_')),
             role: req.role,
             location: req.location,
             avatar: req.avatar,
-            mutuals: req.mutuals || 1,
+            mutuals: req.mutuals || 0,
             connectedSince: "Just now",
-            verified: Boolean(req.verified)
+            verified: Boolean(req.verified),
+            isBackend: Boolean(req.isBackend)
           });
-          if (typeof saveConnectionsData === "function") {
+          if (!req.isBackend && typeof saveConnectionsData === "function") {
             saveConnectionsData(this.connectionsData);
           }
           if (typeof confetti === "function") {
@@ -1248,53 +1299,123 @@
           this.$nextTick(() => initLucideIcons());
         },
 
-        declineRequest(reqId) {
+        async declineRequest(reqId) {
+          const target = this.connectionsData.receivedRequests.find(r => r.id === reqId);
+          if (target?.isBackend && typeof respondToConnection === "function") {
+            try {
+              await respondToConnection(reqId, "DECLINED");
+            } catch (e) {
+              return;
+            }
+          }
           this.connectionsData.receivedRequests = this.connectionsData.receivedRequests.filter(r => r.id !== reqId);
-          if (typeof saveConnectionsData === "function") {
+          if (!target?.isBackend && typeof saveConnectionsData === "function") {
             saveConnectionsData(this.connectionsData);
           }
           showToast("Connection request declined", "info");
           this.$nextTick(() => initLucideIcons());
         },
 
-        removeConnection(connId) {
+        async messageConnection(conn) {
+          if (!conn) return;
+          const key = conn.peerId || conn.id;
+          if (this.messagingPeerId === key) return;
+          this.messagingPeerId = key;
+
+          try {
+            let targetUserId = conn.peerId || null;
+            if (!targetUserId && conn.name && typeof searchUsers === "function") {
+              const matches = await searchUsers(conn.name);
+              const exact = (matches || []).find(
+                (u) => u.name && u.name.toLowerCase() === conn.name.toLowerCase()
+              );
+              targetUserId = exact?.id || matches?.[0]?.id || null;
+            }
+
+            if (targetUserId && typeof createChat === "function") {
+              const chat = await createChat({ participantId: targetUserId });
+              if (chat && chat.id) {
+                window.location.href = `chat.html?id=${encodeURIComponent(chat.id)}`;
+                return;
+              }
+            }
+
+            window.location.href = "chat.html";
+          } catch (err) {
+            console.error("Failed to start chat with connection:", err);
+            showToast(err?.message || "Could not start chat. Please try again.", "error");
+          } finally {
+            this.messagingPeerId = null;
+          }
+        },
+
+        async removeConnection(connId) {
+          const target = this.connectionsData.connections.find(c => c.id === connId);
+          if (target?.isBackend && typeof deleteConnection === "function") {
+            try {
+              await deleteConnection(connId);
+            } catch (e) {
+              return;
+            }
+          }
           this.connectionsData.connections = this.connectionsData.connections.filter(c => c.id !== connId);
-          if (typeof saveConnectionsData === "function") {
+          if (!target?.isBackend && typeof saveConnectionsData === "function") {
             saveConnectionsData(this.connectionsData);
           }
           showToast("Removed connection", "info");
           this.$nextTick(() => initLucideIcons());
         },
 
-        removeSavedPG(id) {
-          this.savedPGs = this.savedPGs.filter(x => x !== id);
-          this.savedPGsList = this.savedPGsList.filter(x => x.id !== id);
-          localStorage.setItem("jhoomrahi_saved_pgs", JSON.stringify(this.savedPGs));
-          showToast("Removed listing from saved items", "info");
-          this.$nextTick(() => initLucideIcons());
+        async removeSavedPG(id) {
+          try {
+            if (typeof unsavePG === "function") {
+              await unsavePG(id);
+            }
+            this.savedPGs = this.savedPGs.filter(x => x !== id);
+            this.savedPGsList = this.savedPGsList.filter(x => x.id !== id);
+            showToast("Removed listing from saved items", "info");
+            this.$nextTick(() => initLucideIcons());
+          } catch (e) {}
         },
 
-        leaveTrip(id) {
-          this.joinedTrips = this.joinedTrips.filter(x => x !== id);
-          this.joinedTripsList = this.joinedTripsList.filter(x => x.id !== id);
-          localStorage.setItem("jhoomrahi_joined_trips", JSON.stringify(this.joinedTrips));
-          showToast("Left travel squad", "info");
-          this.$nextTick(() => initLucideIcons());
+        async leaveTrip(id) {
+          try {
+            if (typeof window.leaveTrip === "function") {
+              await window.leaveTrip(id);
+            }
+            this.joinedTrips = this.joinedTrips.filter(x => x !== id);
+            this.joinedTripsList = this.joinedTripsList.filter(x => x.id !== id);
+            showToast("Left travel squad", "info");
+            this.$nextTick(() => initLucideIcons());
+          } catch (e) {}
         },
 
-        saveProfile() {
-          this.user.name = this.editForm.name.trim();
-          this.user.role = this.editForm.role.trim();
-          this.user.location = this.editForm.location.trim();
-          if (this.editForm.avatar.trim()) {
-            this.user.avatar = this.editForm.avatar.trim();
+        async saveProfile() {
+          const nextName = this.editForm.name.trim() || this.user.name;
+          const nextCity = this.editForm.location.trim();
+          const nextAvatar = this.editForm.avatar.trim();
+
+          try {
+            if (typeof updateMyProfile === "function") {
+              const payload = { name: nextName };
+              if (nextCity) payload.city = nextCity;
+              if (nextAvatar) payload.avatar = nextAvatar;
+              const updated = await updateMyProfile(payload);
+              if (updated) {
+                this.user.name = updated.name || nextName;
+                this.user.location = updated.city || nextCity || this.user.location;
+                this.user.avatar = updated.avatar || this.user.avatar;
+              }
+            }
+            this.openEditModal = false;
+            showToast("Profile details saved successfully!", "success");
+            if (typeof confetti === "function") {
+              confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
+            }
+            this.$nextTick(() => initLucideIcons());
+          } catch (err) {
+            console.error("Failed to save profile:", err);
           }
-          this.openEditModal = false;
-          showToast("Profile details saved successfully!", "success");
-          if (typeof confetti === "function") {
-            confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
-          }
-          this.$nextTick(() => initLucideIcons());
         },
 
         showStreakToast() {
@@ -1306,8 +1427,10 @@
         },
 
         logout() {
-          localStorage.setItem('jhoomrahi_isLoggedIn', 'false');
-          localStorage.setItem('isLoggedIn', 'false');
+          if (typeof window.logout === "function") {
+            window.logout();
+            return;
+          }
           sessionStorage.clear();
           window.location.replace('login.html');
         }

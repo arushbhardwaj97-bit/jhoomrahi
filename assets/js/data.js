@@ -64,10 +64,10 @@ const STATS = [
 const TESTIMONIALS = [
   {
     quote: "Koramangala shift hone ke 3 din me flatmate mil gaya. No brokerage drama, directly connected with another dev who loves chai at 2 AM.",
-    name: "Rohan Deshmukh",
-    role: "SDE-1, Swiggy",
+    name: "Siddharth Kulkarni",
+    role: "Software Engineer",
     city: "Bengaluru",
-    avatar: "https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff"
+    avatar: "https://ui-avatars.com/api/?name=Siddharth+Kulkarni&background=6366f1&color=fff"
   },
   {
     quote: "College hostel se nikal kar pehli baar flat lene ka darr tha. Verified filter helped me find a calm 2BHK near North Campus with 24/7 water and zero hassle.",
@@ -826,7 +826,7 @@ const ROOMMATES = [
   },
   {
     id: "rm-04",
-    name: "Rohan Deshmukh",
+    name: "Siddharth Kulkarni",
     age: 25,
     gender: "male",
     seeking: "male",
@@ -1157,8 +1157,8 @@ const TRIPS = [
       },
       {
         id: "sq-2",
-        name: "Rohan Deshmukh",
-        role: "SDE @ Swiggy",
+        name: "Siddharth Kulkarni",
+        role: "Backend Engineer",
         city: "Bengaluru",
         avatar: "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=400&auto=format&fit=crop&q=80"
       },
@@ -2375,7 +2375,7 @@ const CHATS = [
       {
         id: "m-101",
         sender: "them",
-        text: "Hey Rohan! Saw your roommate profile. Are you still looking for a flatmate in HSR Sector 2?",
+        text: "Hey there! Saw your roommate profile. Are you still looking for a flatmate in HSR Sector 2?",
         time: "10:30 AM",
         status: "read"
       },
@@ -2461,7 +2461,7 @@ const CHATS = [
       {
         id: "m-301",
         sender: "them",
-        text: "Hey Rohan, making sure everyone has high-altitude sickness meds and thermal layers for Kaza.",
+        text: "Hey everyone, making sure everyone has high-altitude sickness meds and thermal layers for Kaza.",
         time: "Nov 4, 11:15 AM",
         status: "read"
       },
@@ -2490,7 +2490,7 @@ const CHATS = [
       {
         id: "m-401",
         sender: "them",
-        text: "Hi Rohan! The Koramangala landlord confirmed we can come inspect the 2BHK terrace flat.",
+        text: "Hi! The Koramangala landlord confirmed we can come inspect the 2BHK terrace flat.",
         time: "Nov 2, 5:45 PM",
         status: "read"
       },
@@ -2612,9 +2612,9 @@ const COMMUNITIES = [
       {
         id: "post-blr-2",
         author: {
-          name: "Rohan Deshmukh",
-          role: "SDE-1 @ Swiggy",
-          avatar: "https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff",
+          name: "Siddharth Kulkarni",
+          role: "Software Engineer",
+          avatar: "https://ui-avatars.com/api/?name=Siddharth+Kulkarni&background=6366f1&color=fff",
           verified: true
         },
         timeAgo: "3 hours ago",

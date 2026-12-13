@@ -1,955 +1,1199 @@
 /**
- * JhoomRahi — Mock API Layer & Backend Architecture Specification
+ * JhoomRahi — Real REST API Client & Backend Integration Layer
  * @file api.js
- * @description Provides an asynchronous client abstraction layer over local mock data
- * and client-side persistence, fully architected for drop-in migration to production
- * REST/GraphQL endpoints without requiring any changes to UI view layer code.
- *
- * ============================================================================
- * BACKEND HANDOFF: LOCALSTORAGE PERSISTENCE REGISTRY
- * ============================================================================
- * | Storage Key                     | Data Type   | Default Value       | Description & Architectural Payload Schema                                                                                             |
- * |---------------------------------|-------------|---------------------|----------------------------------------------------------------------------------------------------------------------------------------|
- * | `isLoggedIn`                    | string      | "true"              | Mock authentication status ("true" | "false"). Route guards redirect unauthenticated visits to login.html.                              |
- * | `jhoomrahi_theme`               | string      | "light"             | User active theme preference ("light" | "dark"). Synchronized with documentElement .dark class.                                               |
- * | `jhoomrahi_saved_pgs`           | string[]    | ["pg-blr-01"]       | JSON array of PG / Flat listing IDs bookmarked by the user for comparison.                                                            |
- * | `jhoomrahi_joined_trips`         | string[]    | ["trip-spiti-01"]   | JSON array of Travel Squad IDs user has joined. Controls "In Squad ✓" state and roster participation.                                  |
- * | `jhoomrahi_chats`                | object[]    | [...] (Seed CHATS)  | Complete conversational threads array: `{ id, name, avatar, lastMessage, time, unread, online, messages: [...] }`.                     |
- * | `jhoomrahi_communities`          | object[]    | [...] (Seed COMMS)  | Community hubs with membership state, member counts, and feed post array: `{ id, name, isJoined, members, posts: [...] }`.            |
- * | `jhoomrahi_user_listings`       | object[]    | []                  | User-posted PG listings created via stay/post.html multi-step form. Merged automatically into getPGs().                               |
- * | `jhoomrahi_user_roommates`      | object[]    | []                  | User roommate matching requests. Merged dynamically into getRoommates().                                                              |
- * | `jhoomrahi_user_trips`          | object[]    | []                  | User-created travel group plans posted via travel/post.html. Merged into getTrips().                                                   |
- * | `jhoomrahi_user_votes`          | object      | {}                  | Spot rating dictionary in Discover: `{ [placeId]: "up" | "down" }`. Overlays dynamic voting delta on discover cards.                  |
- * | `jhoomrahi_pg_inquiries`        | object[]    | []                  | User inquiries sent to landlords/hosts: `[{ listingId, listingTitle, name, phone, moveInDate, notes, timestamp }]`.                    |
- * | `jhoomrahi_quiz_answers`        | object      | null                | 12-question roommate compatibility quiz preferences: `{ sleep, clean, social, cooking, budget, city, targetAreas }`.                  |
- * | `jhoomrahi_connection_requests` | string[]    | []                  | Candidate IDs user has connected with via the roommate quiz matcher.                                                                  |
- * | `jhoomrahi_streak_days`         | number      | 3                   | Consecutive daily login counter. Increments daily and unlocks tiered JhoomCoin rewards.                                                |
- * | `jhoomrahi_coin_balance`        | number      | 120                 | Platform loyalty coins balance. Redeemable for zero-deposit fees and roadtrip gear discounts.                                           |
- * ============================================================================
+ * @description Provides the asynchronous API client connecting the frontend
+ * to the JhoomRahi Express + Prisma + PostgreSQL backend using HttpOnly cookie
+ * authentication (`credentials: 'include'`).
  */
 
-const USE_MOCK = true;
-const MOCK_LATENCY_MS = 60; // Simulates snappy local response
+const USE_MOCK = false;
+const API_BASE_URL = "http://localhost:5000/api/v1";
+const SOCKET_BASE_URL = "http://localhost:5000";
+const MOCK_LATENCY_MS = 60;
 
 /**
  * Simulates network request latency before resolving provided mock payload.
+ * Retained for optional offline/mock fallback when USE_MOCK is toggled to true.
  *
  * @template T
  * @function mockFetch
  * @param {T} data - Data to resolve
  * @param {number} [latency=MOCK_LATENCY_MS] - Milliseconds delay
- * @returns {Promise<T>} Resolves with payload data
+ * @returns {Promise<T>}
  */
 function mockFetch(data, latency = MOCK_LATENCY_MS) {
   return new Promise((resolve) => {
-    setTimeout(() => {
-      resolve(data);
-    }, latency);
+    setTimeout(() => resolve(data), latency);
   });
 }
 
 /* ========================================================================= */
-/* 1. PLATFORM METRICS & TESTIMONIALS (LANDING PAGE)                         */
+/* 0. CORE FETCH WRAPPER, QUERY BUILDER & ERROR HANDLING                     */
 /* ========================================================================= */
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/stats
- * Headers: None required (Public endpoint)
+ * Displays a user-friendly error toast if `showToast` is loaded.
  *
- * Success Response (200 OK):
- * [
- *   {
- *     "target": 48000,
- *     "prefix": "",
- *     "suffix": "+",
- *     "label": "Verified Members",
- *     "subtext": "Active flatmates & co-travelers"
- *   },
- *   ...
- * ]
+ * @function notifyApiError
+ * @param {string} message - Toast text
+ * @returns {void}
+ */
+function notifyApiError(message) {
+  if (typeof showToast === "function") {
+    showToast(message || "Failed to load data. Please try again.", "error");
+  }
+}
+
+/**
+ * Serializes a flat filter object into a URL query string, omitting empty,
+ * undefined, null, or "all" sentinel values.
+ *
+ * @function buildQueryString
+ * @param {Object} [params={}] - Key-value query parameters
+ * @returns {string} Query string prefixed with '?' or empty string
+ */
+function buildQueryString(params = {}) {
+  const searchParams = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value === undefined || value === null) return;
+    const str = String(value).trim();
+    if (!str || str.toLowerCase() === "all") return;
+    searchParams.set(key, str);
+  });
+  const qs = searchParams.toString();
+  return qs ? `?${qs}` : "";
+}
+
+let refreshPromise = null;
+
+/**
+ * Attempts to silently refresh the HttpOnly accessToken cookie once.
+ * Deduplicates concurrent refresh calls.
+ *
+ * @async
+ * @function trySilentRefresh
+ * @returns {Promise<boolean>} True if refresh succeeded
+ */
+async function trySilentRefresh() {
+  if (!refreshPromise) {
+    refreshPromise = fetch(`${API_BASE_URL}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+    })
+      .then((res) => res.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+/**
+ * Central HTTP client wrapper around `fetch`.
+ * Always sends `credentials: 'include'` so HttpOnly auth cookies are included.
+ * Handles JSON parsing, automatic 401 token refresh, and clean error toasts.
+ *
+ * @async
+ * @function apiRequest
+ * @param {string} endpoint - API path relative to API_BASE_URL (e.g. '/pgs')
+ * @param {Object} [options={}] - Fetch options plus custom flags
+ * @param {boolean} [options.silent=false] - Suppress toast notification on error
+ * @param {string} [options.fallbackToast] - Custom fallback error toast message
+ * @param {boolean} [options._retried=false] - Internal flag preventing refresh loops
+ * @returns {Promise<any>} Parsed JSON response body
+ */
+async function apiRequest(endpoint, options = {}) {
+  const {
+    silent = false,
+    fallbackToast = "Failed to load data. Please try again.",
+    _retried = false,
+    headers: customHeaders = {},
+    body,
+    ...fetchOptions
+  } = options;
+
+  const headers = { ...customHeaders };
+  if (body !== undefined && !(body instanceof FormData) && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      ...fetchOptions,
+      headers,
+      body,
+      credentials: "include",
+    });
+  } catch (networkErr) {
+    const err = new Error(fallbackToast);
+    err.cause = networkErr;
+    err.isNetworkError = true;
+    if (!silent) {
+      notifyApiError(fallbackToast);
+    }
+    throw err;
+  }
+
+  // Attempt one silent token refresh on 401 for non-auth-mutation endpoints
+  const isAuthEndpoint =
+    endpoint.startsWith("/auth/login") ||
+    endpoint.startsWith("/auth/register") ||
+    endpoint.startsWith("/auth/refresh") ||
+    endpoint.startsWith("/auth/logout");
+
+  if (response.status === 401 && !isAuthEndpoint && !_retried) {
+    const refreshed = await trySilentRefresh();
+    if (refreshed) {
+      return apiRequest(endpoint, { ...options, _retried: true });
+    }
+  }
+
+  const payload = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    const serverMessage =
+      payload?.errors?.[0]?.message ||
+      payload?.message ||
+      fallbackToast;
+
+    const err = new Error(serverMessage);
+    err.status = response.status;
+    err.data = payload;
+
+    if (!silent) {
+      // Use server message for 4xx validation/auth errors; clean fallback for 5xx
+      const toastMsg = response.status >= 500 ? fallbackToast : serverMessage;
+      notifyApiError(toastMsg);
+    }
+    throw err;
+  }
+
+  return payload;
+}
+
+/* ========================================================================= */
+/* 1. AUTHENTICATION APIS                                                    */
+/* ========================================================================= */
+
+/**
+ * Authenticates a user with email and password via HttpOnly cookies.
+ * Route: POST /api/v1/auth/login
+ *
+ * @async
+ * @function loginUser
+ * @param {string} email
+ * @param {string} password
+ * @returns {Promise<{success: boolean, message: string, data: {user: Object}}>}
+ */
+async function loginUser(email, password) {
+  return apiRequest("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+    silent: true,
+    fallbackToast: "Unable to sign in. Please check your connection.",
+  });
+}
+
+/**
+ * Registers a new user account and sets HttpOnly auth cookies.
+ * Route: POST /api/v1/auth/register
+ *
+ * @async
+ * @function registerUser
+ * @param {Object} userData - { name, email, password, role?, city?, avatar? }
+ * @returns {Promise<{success: boolean, message: string, data: {user: Object}}>}
+ */
+async function registerUser(userData) {
+  return apiRequest("/auth/register", {
+    method: "POST",
+    body: JSON.stringify(userData),
+    silent: true,
+    fallbackToast: "Unable to create account. Please try again.",
+  });
+}
+
+/**
+ * Fetches the currently authenticated user's profile from HttpOnly cookie session.
+ * Route: GET /api/v1/auth/me
+ * Returns null ONLY when unauthenticated (401); rethrows network/5xx errors.
+ *
+ * @async
+ * @function getCurrentUser
+ * @returns {Promise<Object|null>}
+ */
+async function getCurrentUser() {
+  try {
+    const res = await apiRequest("/auth/me", {
+      method: "GET",
+      silent: true,
+    });
+    return res?.data?.user || null;
+  } catch (err) {
+    if (err && err.status === 401) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Refreshes the user's access and refresh tokens using HttpOnly cookies.
+ * Route: POST /api/v1/auth/refresh
+ *
+ * @async
+ * @function refreshSession
+ * @returns {Promise<Object|null>}
+ */
+async function refreshSession() {
+  const res = await apiRequest("/auth/refresh", {
+    method: "POST",
+    silent: true,
+  });
+  return res?.data?.user || null;
+}
+
+/**
+ * Logs out the current user and clears server HttpOnly cookies.
+ * Route: POST /api/v1/auth/logout
+ *
+ * @async
+ * @function logoutUser
+ * @returns {Promise<Object>}
+ */
+async function logoutUser() {
+  return apiRequest("/auth/logout", {
+    method: "POST",
+    silent: true,
+  });
+}
+
+/* ========================================================================= */
+/* 2. PLATFORM METRICS & LANDING HIGHLIGHTS                                  */
+/* ========================================================================= */
+
+/**
+ * Fetches platform macro statistics.
+ * Route: GET /api/v1/stats
  *
  * @async
  * @function getStats
- * @returns {Promise<Array<{target: number, prefix: string, suffix: string, label: string, subtext: string}>>} Platform macro statistics
+ * @returns {Promise<Array>}
  */
 async function getStats() {
-  if (USE_MOCK) {
-    return mockFetch(STATS);
-  }
-  const res = await fetch("/api/v1/stats");
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  if (USE_MOCK) return mockFetch(typeof STATS !== "undefined" ? STATS : []);
+  const res = await apiRequest("/stats", { method: "GET" });
+  return res?.data?.stats || res?.data || res || [];
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/testimonials
- * Headers: None required (Public endpoint)
- *
- * Success Response (200 OK):
- * [
- *   {
- *     "quote": "Koramangala shift hone ke 3 din me flatmate mil gaya...",
- *     "name": "Rohan Deshmukh",
- *     "role": "SDE-1, Swiggy",
- *     "city": "Bengaluru",
- *     "avatar": "https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff"
- *   },
- *   ...
- * ]
+ * Fetches community member testimonials.
+ * Route: GET /api/v1/testimonials
  *
  * @async
  * @function getTestimonials
- * @returns {Promise<Array<{quote: string, name: string, role: string, city: string, avatar: string}>>} Community member reviews
+ * @returns {Promise<Array>}
  */
 async function getTestimonials() {
-  if (USE_MOCK) {
-    return mockFetch(TESTIMONIALS);
-  }
-  const res = await fetch("/api/v1/testimonials");
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  if (USE_MOCK) return mockFetch(typeof TESTIMONIALS !== "undefined" ? TESTIMONIALS : []);
+  const res = await apiRequest("/testimonials", { method: "GET" });
+  return res?.data?.testimonials || res?.data || res || [];
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/stay/featured
- * Headers: None required
- *
- * Success Response (200 OK):
- * [
- *   {
- *     "id": "pg-blr-01",
- *     "title": "Greenwood Co-Living Single Suite",
- *     "area": "HSR Layout, Sector 2",
- *     "city": "Bengaluru",
- *     "rent": "₹14,500/mo",
- *     "deposit": "1 Month",
- *     "verified": true,
- *     "match": 96,
- *     "rating": 4.8,
- *     "amenities": ["Geyser 24h", "RO Water", "300Mbps Wi-Fi"],
- *     "img": "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600"
- *   }
- * ]
+ * Fetches top-rated PG accommodations for featured sections.
+ * Route: GET /api/v1/pgs?limit=6&sortBy=rating
  *
  * @async
  * @function getFeaturedPGs
- * @returns {Promise<Array>} List of featured PG accommodations
+ * @returns {Promise<Array>}
  */
 async function getFeaturedPGs() {
-  if (USE_MOCK) {
-    return mockFetch(FEATURED_PGS);
-  }
-  const res = await fetch("/api/v1/stay/featured");
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  if (USE_MOCK) return mockFetch(typeof FEATURED_PGS !== "undefined" ? FEATURED_PGS : []);
+  const res = await apiRequest("/pgs?limit=6&sortBy=rating", { method: "GET" });
+  return res?.data?.pgs || [];
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/travel/upcoming
- * Headers: None required
- *
- * Success Response (200 OK):
- * [
- *   {
- *     "id": "trip-spiti-01",
- *     "dest": "Spiti Valley Winter Roadtrip",
- *     "from": "Delhi",
- *     "to": "Kaza & Tabo",
- *     "dates": "Nov 14 - Nov 20",
- *     "going": 4,
- *     "maxSlots": 6,
- *     "budget": "₹14,000",
- *     "host": "Arjun Mehta"
- *   }
- * ]
+ * Fetches soonest upcoming trips for featured sections.
+ * Route: GET /api/v1/trips?limit=6&sortBy=soonest
  *
  * @async
  * @function getUpcomingTrips
- * @returns {Promise<Array>} Upcoming weekend getaways and roadtrips
+ * @returns {Promise<Array>}
  */
 async function getUpcomingTrips() {
-  if (USE_MOCK) {
-    return mockFetch(UPCOMING_TRIPS);
-  }
-  const res = await fetch("/api/v1/travel/upcoming");
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  if (USE_MOCK) return mockFetch(typeof UPCOMING_TRIPS !== "undefined" ? UPCOMING_TRIPS : []);
+  const res = await apiRequest("/trips?limit=6&sortBy=soonest", { method: "GET" });
+  return res?.data?.trips || [];
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/discover/trending
- * Headers: None required
+ * Normalizes a Place object from the backend API so `img` and `gallery`
+ * are always populated alongside `images`.
+ *
+ * @function normalizePlace
+ * @param {Object} place
+ * @returns {Object}
+ */
+function normalizePlace(place) {
+  if (!place || typeof place !== "object") return place;
+  const images = Array.isArray(place.images)
+    ? place.images.filter(Boolean)
+    : place.img
+      ? [place.img]
+      : [];
+  const fallbackImg = "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800";
+  return {
+    ...place,
+    images,
+    img: place.img || images[0] || fallbackImg,
+    gallery: Array.isArray(place.gallery) && place.gallery.length > 0 ? place.gallery : images,
+  };
+}
+
+/**
+ * Fetches trending spots across food, places, and fun.
+ * Route: GET /api/v1/discover/trending
  *
  * @async
  * @function getTrendingPlaces
- * @returns {Promise<Array>} Trending spots across food, fun, and work hubs
+ * @returns {Promise<Array>}
  */
 async function getTrendingPlaces() {
-  if (USE_MOCK) {
-    return mockFetch(TRENDING_PLACES);
-  }
-  const res = await fetch("/api/v1/discover/trending");
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  const res = await apiRequest("/discover/trending", { method: "GET" });
+  const places = res?.data?.places || [];
+  return Array.isArray(places) ? places.map(normalizePlace) : [];
 }
 
 /* ========================================================================= */
-/* 2. STAY & ROOMMATE APIS (PHASE 2)                                         */
+/* 3. STAY & ROOMMATE APIS                                                   */
 /* ========================================================================= */
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/stay/listings
- * Query Parameters:
- *   - city: string (e.g. "Bengaluru" | "All")
- *   - gender: string ("all" | "male" | "female" | "unisex")
- *   - maxRent: number (e.g. 15000)
- *   - type: string ("PG / Co-Living" | "Shared Flat" | "1BHK Studio")
- *   - search: string (Free-text search)
- *   - page: number (Default: 1)
- *   - limit: number (Default: 20)
- *
- * Success Response (200 OK):
- * {
- *   "success": true,
- *   "total": 42,
- *   "page": 1,
- *   "data": [
- *     {
- *       "id": "pg-blr-hsr-01",
- *       "title": "Greenwood Co-Living Single Suite",
- *       "area": "HSR Layout, Sector 2",
- *       "city": "Bengaluru",
- *       "rent": 14500,
- *       "deposit": "1 Month",
- *       "gender": "male",
- *       "type": "PG / Co-Living",
- *       "verified": true,
- *       "amenities": ["Wi-Fi", "AC", "Power Backup", "Geyser"]
- *     }
- *   ]
- * }
+ * Lists PG / flat accommodations with optional search and filters.
+ * Route: GET /api/v1/pgs
  *
  * @async
  * @function getPGs
- * @param {Object} [filters={}] - Query filters
- * @param {string} [filters.city] - Target city
- * @param {string} [filters.gender] - "all" | "male" | "female" | "unisex"
- * @param {number} [filters.maxRent] - Maximum budget in INR
- * @param {string} [filters.type] - Listing accommodation category
- * @param {string} [filters.search] - Substring query
- * @returns {Promise<Array>} Matching PG and Flat listings
+ * @param {Object} [filters={}] - { search, city, area, type, gender, minRent, maxRent, amenity, verifiedOnly, sortBy, page, limit }
+ * @returns {Promise<Array>} Array of PG objects
  */
 async function getPGs(filters = {}) {
-  if (USE_MOCK) {
-    let customListings = [];
-    try {
-      const stored = localStorage.getItem("jhoomrahi_user_listings");
-      if (stored) {
-        customListings = JSON.parse(stored);
-      }
-    } catch (e) {
-      console.warn("Could not parse jhoomrahi_user_listings from localStorage", e);
-    }
+  if (USE_MOCK) return mockFetch(typeof PGS !== "undefined" ? PGS : []);
 
-    let allListings = [...customListings, ...(typeof PGS !== "undefined" ? PGS : [])];
-
-    if (filters.city && filters.city !== "All" && filters.city !== "all") {
-      allListings = allListings.filter(
-        item => item.city && item.city.toLowerCase() === filters.city.toLowerCase()
-      );
-    }
-
-    if (filters.gender && filters.gender !== "all") {
-      allListings = allListings.filter(
-        item => item.gender === filters.gender || item.gender === "unisex"
-      );
-    }
-
-    if (filters.maxRent && !isNaN(filters.maxRent)) {
-      allListings = allListings.filter(
-        item => (item.rent || 0) <= Number(filters.maxRent)
-      );
-    }
-
-    if (filters.type && filters.type !== "all") {
-      allListings = allListings.filter(
-        item => item.type && item.type.toLowerCase().includes(filters.type.toLowerCase())
-      );
-    }
-
-    if (filters.search && filters.search.trim()) {
-      const query = filters.search.toLowerCase().trim();
-      allListings = allListings.filter(item =>
-        (item.title && item.title.toLowerCase().includes(query)) ||
-        (item.area && item.area.toLowerCase().includes(query)) ||
-        (item.city && item.city.toLowerCase().includes(query)) ||
-        (item.amenities && item.amenities.some(a => a.toLowerCase().includes(query)))
-      );
-    }
-
-    return mockFetch(allListings);
+  const normalized = { ...filters };
+  if (normalized.gender && String(normalized.gender).toLowerCase() !== "all") {
+    normalized.gender = String(normalized.gender).toUpperCase();
+  } else {
+    delete normalized.gender;
   }
 
-  const queryParams = new URLSearchParams(filters).toString();
-  const res = await fetch(`/api/v1/stay/listings?${queryParams}`);
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  const qs = buildQueryString(normalized);
+  const res = await apiRequest(`/pgs${qs}`, { method: "GET" });
+  return res?.data?.pgs || [];
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/stay/roommates
- * Query Parameters:
- *   - gender: string ("all" | "male" | "female" | "co-ed")
- *   - city: string ("all" | "Bengaluru" | "Delhi" | "Pune")
- *   - maxBudget: number
- *   - search: string
- *
- * Success Response (200 OK):
- * [
- *   {
- *     "id": "rm-01",
- *     "name": "Aarav Sharma",
- *     "age": 23,
- *     "gender": "male",
- *     "role": "Frontend Dev @ Razorpay",
- *     "city": "Bengaluru",
- *     "budget": 15000,
- *     "matchScore": 96,
- *     "verified": true,
- *     "lifestyle": { "sleep": "Night Owl", "cleanliness": "High", "cooking": "Yes" }
- *   }
- * ]
- *
- * @async
- * @function getRoommates
- * @param {string} [gender="all"] - Target gender tab
- * @param {Object} [filters={}] - Additional query options
- * @returns {Promise<Array>} List of roommate candidate profiles
- */
-async function getRoommates(gender = "all", filters = {}) {
-  if (USE_MOCK) {
-    let allRoommates = [...(typeof ROOMMATES !== "undefined" ? ROOMMATES : [])];
-
-    try {
-      const customRoommates = localStorage.getItem("jhoomrahi_user_roommates");
-      if (customRoommates) {
-        allRoommates = [...JSON.parse(customRoommates), ...allRoommates];
-      }
-    } catch (e) {
-      console.warn("Could not read jhoomrahi_user_roommates from localStorage", e);
-    }
-
-    if (gender && gender !== "all") {
-      allRoommates = allRoommates.filter(r => {
-        if (gender === "co-ed") {
-          return r.gender === "co-ed" || r.seeking === "co-ed";
-        }
-        return r.gender === gender;
-      });
-    }
-
-    if (filters.city && filters.city !== "All" && filters.city !== "all") {
-      allRoommates = allRoommates.filter(
-        r => r.city && r.city.toLowerCase() === filters.city.toLowerCase()
-      );
-    }
-
-    if (filters.maxBudget && !isNaN(filters.maxBudget)) {
-      allRoommates = allRoommates.filter(
-        r => (r.budget || 0) <= Number(filters.maxBudget)
-      );
-    }
-
-    if (filters.search && filters.search.trim()) {
-      const q = filters.search.toLowerCase().trim();
-      allRoommates = allRoommates.filter(r =>
-        (r.name && r.name.toLowerCase().includes(q)) ||
-        (r.role && r.role.toLowerCase().includes(q)) ||
-        (r.city && r.city.toLowerCase().includes(q)) ||
-        (r.targetAreas && r.targetAreas.some(area => area.toLowerCase().includes(q))) ||
-        (r.bio && r.bio.toLowerCase().includes(q))
-      );
-    }
-
-    return mockFetch(allRoommates);
-  }
-
-  const res = await fetch(`/api/v1/stay/roommates?gender=${gender}`);
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
-}
-
-/**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/stay/listings/:id
+ * Fetches a single PG listing by UUID.
+ * Route: GET /api/v1/pgs/:id
  *
  * @async
  * @function getPGById
- * @param {string} id - Unique listing ID (e.g. "pg-blr-hsr-01")
- * @returns {Promise<Object|null>} Listing details object or null
+ * @param {string} id
+ * @returns {Promise<Object|null>}
  */
 async function getPGById(id) {
-  if (!id) return mockFetch(null);
-
+  if (!id) return null;
   if (USE_MOCK) {
-    try {
-      const stored = localStorage.getItem("jhoomrahi_user_listings");
-      if (stored) {
-        const custom = JSON.parse(stored);
-        const match = custom.find(item => item.id === id);
-        if (match) return mockFetch(match);
-      }
-    } catch (e) {
-      console.warn("Error reading custom listings", e);
-    }
+    return mockFetch((typeof PGS !== "undefined" ? PGS : []).find((p) => p.id === id) || null);
+  }
+  const res = await apiRequest(`/pgs/${encodeURIComponent(id)}`, { method: "GET" });
+  return res?.data?.pg || null;
+}
 
-    const listing = (typeof PGS !== "undefined" ? PGS : []).find(p => p.id === id) || null;
-    return mockFetch(listing);
+/**
+ * Creates a new PG listing (requires authenticated session).
+ * Route: POST /api/v1/pgs
+ *
+ * @async
+ * @function createPG
+ * @param {Object} pgData
+ * @returns {Promise<Object>}
+ */
+async function createPG(pgData) {
+  const res = await apiRequest("/pgs", {
+    method: "POST",
+    body: JSON.stringify(pgData),
+    fallbackToast: "Failed to publish listing. Please try again.",
+  });
+  return res?.data?.pg || res?.data;
+}
+
+/**
+ * Updates an existing PG listing owned by the current user.
+ * Route: PUT /api/v1/pgs/:id
+ *
+ * @async
+ * @function updatePG
+ * @param {string} id
+ * @param {Object} pgData
+ * @returns {Promise<Object>}
+ */
+async function updatePG(id, pgData) {
+  const res = await apiRequest(`/pgs/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(pgData),
+    fallbackToast: "Failed to update listing. Please try again.",
+  });
+  return res?.data?.pg || res?.data;
+}
+
+/**
+ * Lists PGs saved/shortlisted by the authenticated user.
+ * Route: GET /api/v1/pgs/saved
+ *
+ * @async
+ * @function getSavedPGs
+ * @returns {Promise<Array>}
+ */
+async function getSavedPGs() {
+  const res = await apiRequest("/pgs/saved", { method: "GET", silent: true });
+  return res?.data?.pgs || [];
+}
+
+/**
+ * Saves/shortlists a PG listing.
+ * Route: POST /api/v1/pgs/:id/save
+ *
+ * @async
+ * @function savePG
+ * @param {string} id
+ * @returns {Promise<Object>}
+ */
+async function savePG(id) {
+  const res = await apiRequest(`/pgs/${encodeURIComponent(id)}/save`, {
+    method: "POST",
+    fallbackToast: "Failed to save listing. Please try again.",
+  });
+  return res?.data;
+}
+
+/**
+ * Removes a PG listing from shortlist.
+ * Route: DELETE /api/v1/pgs/:id/save
+ *
+ * @async
+ * @function unsavePG
+ * @param {string} id
+ * @returns {Promise<Object>}
+ */
+async function unsavePG(id) {
+  const res = await apiRequest(`/pgs/${encodeURIComponent(id)}/save`, {
+    method: "DELETE",
+    fallbackToast: "Failed to remove saved listing. Please try again.",
+  });
+  return res?.data;
+}
+
+/**
+ * Deletes a PG listing owned by the current user.
+ * Route: DELETE /api/v1/pgs/:id
+ *
+ * @async
+ * @function deletePG
+ * @param {string} id
+ * @returns {Promise<Object>}
+ */
+async function deletePG(id) {
+  return apiRequest(`/pgs/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    fallbackToast: "Failed to delete listing. Please try again.",
+  });
+}
+
+/**
+ * Lists roommate profiles with optional gender and lifestyle filters.
+ * Route: GET /api/v1/roommates
+ *
+ * @async
+ * @function getRoommates
+ * @param {string} [gender="all"] - "all" | "male" | "female" | "co-ed" | "UNISEX" | "MALE" | "FEMALE"
+ * @param {Object} [filters={}] - { search, city, minBudget, maxBudget, sleepHabit, foodHabit, cleanliness, hasFlat, sortBy, page, limit }
+ * @returns {Promise<Array>}
+ */
+async function getRoommates(gender = "all", filters = {}) {
+  if (USE_MOCK) return mockFetch(typeof ROOMMATES !== "undefined" ? ROOMMATES : []);
+
+  const normalized = { ...filters };
+  if (gender && String(gender).toLowerCase() !== "all" && !normalized.seekingGender) {
+    const g = String(gender).toLowerCase();
+    normalized.seekingGender = g === "co-ed" || g === "unisex" ? "UNISEX" : g.toUpperCase();
   }
 
-  const res = await fetch(`/api/v1/stay/listings/${id}`);
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  const qs = buildQueryString(normalized);
+  const res = await apiRequest(`/roommates${qs}`, { method: "GET" });
+  return res?.data?.roommates || [];
+}
+
+/**
+ * Fetches the authenticated user's own roommate profile.
+ * Route: GET /api/v1/roommates/me
+ *
+ * @async
+ * @function getMyRoommateProfile
+ * @returns {Promise<Object|null>}
+ */
+async function getMyRoommateProfile() {
+  try {
+    const res = await apiRequest("/roommates/me", { method: "GET", silent: true });
+    return res?.data?.roommate || null;
+  } catch (err) {
+    if (err.status === 404) return null;
+    throw err;
+  }
+}
+
+/**
+ * Fetches a single roommate profile by UUID.
+ * Route: GET /api/v1/roommates/:id
+ *
+ * @async
+ * @function getRoommateById
+ * @param {string} id
+ * @returns {Promise<Object|null>}
+ */
+async function getRoommateById(id) {
+  if (!id) return null;
+  const res = await apiRequest(`/roommates/${encodeURIComponent(id)}`, { method: "GET" });
+  return res?.data?.roommate || null;
+}
+
+/**
+ * Creates the authenticated user's roommate profile.
+ * Route: POST /api/v1/roommates
+ *
+ * @async
+ * @function createRoommateProfile
+ * @param {Object} data
+ * @returns {Promise<Object>}
+ */
+async function createRoommateProfile(data) {
+  const res = await apiRequest("/roommates", {
+    method: "POST",
+    body: JSON.stringify(data),
+    fallbackToast: "Failed to save roommate profile. Please try again.",
+  });
+  return res?.data?.roommate || res?.data;
+}
+
+/**
+ * Updates a roommate profile by ID.
+ * Route: PUT /api/v1/roommates/:id
+ *
+ * @async
+ * @function updateRoommateProfile
+ * @param {string} id
+ * @param {Object} data
+ * @returns {Promise<Object>}
+ */
+async function updateRoommateProfile(id, data) {
+  const res = await apiRequest(`/roommates/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+    fallbackToast: "Failed to update roommate profile. Please try again.",
+  });
+  return res?.data?.roommate || res?.data;
+}
+
+/**
+ * Deletes a roommate profile by ID.
+ * Route: DELETE /api/v1/roommates/:id
+ *
+ * @async
+ * @function deleteRoommateProfile
+ * @param {string} id
+ * @returns {Promise<Object>}
+ */
+async function deleteRoommateProfile(id) {
+  return apiRequest(`/roommates/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    fallbackToast: "Failed to delete roommate profile. Please try again.",
+  });
 }
 
 /* ========================================================================= */
-/* 3. TRAVEL SQUADS & CALENDAR APIS (PHASE 3)                                */
+/* 4. TRAVEL SQUADS & CALENDAR APIS                                          */
 /* ========================================================================= */
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/travel/trips
- * Query Parameters:
- *   - originCity: string ("Bengaluru" | "New Delhi" | "Pune" | "all")
- *   - vibe: string ("roadtrip" | "trek" | "beach" | "culture" | "all")
- *   - maxBudget: number
- *   - month: string ("YYYY-MM")
- *   - date: string ("YYYY-MM-DD")
- *   - search: string
- *
- * Success Response (200 OK):
- * [
- *   {
- *     "id": "trip-spiti-01",
- *     "title": "Spiti Valley Winter Roadtrip",
- *     "originCity": "New Delhi",
- *     "destination": "Spiti Valley, HP",
- *     "startDate": "2026-11-14T06:00:00Z",
- *     "endDate": "2026-11-20T20:00:00Z",
- *     "budget": 14000,
- *     "slots": { "total": 6, "remaining": 2 },
- *     "squad": [
- *       { "name": "Arjun Mehta", "avatar": "...", "role": "Host" }
- *     ]
- *   }
- * ]
+ * Lists travel squads with optional filters.
+ * Route: GET /api/v1/trips
  *
  * @async
  * @function getTrips
- * @param {Object} [filters={}] - Trip filter options
- * @returns {Promise<Array>} List of travel squads
+ * @param {Object} [filters={}] - { search, destination, originCity, vibe, maxBudget, startAfter, sortBy, page, limit }
+ * @returns {Promise<Array>}
  */
 async function getTrips(filters = {}) {
-  if (USE_MOCK) {
-    let customTrips = [];
-    try {
-      const stored = localStorage.getItem("jhoomrahi_user_trips");
-      if (stored) {
-        customTrips = JSON.parse(stored);
-      }
-    } catch (e) {
-      console.warn("Could not read jhoomrahi_user_trips from localStorage", e);
-    }
+  if (USE_MOCK) return mockFetch(typeof TRIPS !== "undefined" ? TRIPS : []);
 
-    let allTrips = [...customTrips, ...(typeof TRIPS !== "undefined" ? TRIPS : [])];
-
-    if (filters.originCity && filters.originCity !== "all" && filters.originCity !== "All") {
-      allTrips = allTrips.filter(
-        t => t.originCity && t.originCity.toLowerCase() === filters.originCity.toLowerCase()
-      );
-    }
-
-    if (filters.vibe && filters.vibe !== "all") {
-      allTrips = allTrips.filter(
-        t => (t.vibeCategory && t.vibeCategory.toLowerCase() === filters.vibe.toLowerCase()) ||
-             (t.vibe && t.vibe.toLowerCase().includes(filters.vibe.toLowerCase()))
-      );
-    }
-
-    if (filters.maxBudget && !isNaN(filters.maxBudget)) {
-      allTrips = allTrips.filter(t => (t.budget || 0) <= Number(filters.maxBudget));
-    }
-
-    if (filters.month) {
-      allTrips = allTrips.filter(t => t.startDate && t.startDate.startsWith(filters.month));
-    }
-
-    if (filters.date) {
-      allTrips = allTrips.filter(t => {
-        const startDay = t.startDate.split("T")[0];
-        const endDay = t.endDate.split("T")[0];
-        return filters.date >= startDay && filters.date <= endDay;
-      });
-    }
-
-    if (filters.search && filters.search.trim()) {
-      const q = filters.search.toLowerCase().trim();
-      allTrips = allTrips.filter(t =>
-        (t.title && t.title.toLowerCase().includes(q)) ||
-        (t.destination && t.destination.toLowerCase().includes(q)) ||
-        (t.originCity && t.originCity.toLowerCase().includes(q)) ||
-        (t.vibe && t.vibe.toLowerCase().includes(q)) ||
-        (t.host && t.host.name && t.host.name.toLowerCase().includes(q))
-      );
-    }
-
-    return mockFetch(allTrips);
-  }
-
-  const queryParams = new URLSearchParams(filters).toString();
-  const res = await fetch(`/api/v1/travel/trips?${queryParams}`);
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  const qs = buildQueryString(filters);
+  const res = await apiRequest(`/trips${qs}`, { method: "GET" });
+  return res?.data?.trips || [];
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/travel/trips/:id
+ * Lists trips joined or hosted by the authenticated user.
+ * Route: GET /api/v1/trips/joined
+ *
+ * @async
+ * @function getJoinedTrips
+ * @returns {Promise<Array>}
+ */
+async function getJoinedTrips() {
+  const res = await apiRequest("/trips/joined", { method: "GET", silent: true });
+  return res?.data?.trips || [];
+}
+
+/**
+ * Fetches a single trip with host and participant squad details.
+ * Route: GET /api/v1/trips/:id
  *
  * @async
  * @function getTripById
- * @param {string} id - Unique Trip ID (e.g. "trip-spiti-01")
- * @returns {Promise<Object|null>} Trip details object or null
+ * @param {string} id
+ * @returns {Promise<Object|null>}
  */
 async function getTripById(id) {
-  if (!id) return mockFetch(null);
-
+  if (!id) return null;
   if (USE_MOCK) {
-    try {
-      const custom = JSON.parse(localStorage.getItem("jhoomrahi_user_trips") || "[]");
-      const found = custom.find(t => t.id === id);
-      if (found) return mockFetch(found);
-    } catch (e) {
-      console.warn("Error reading custom trips", e);
-    }
-
-    const trip = (typeof TRIPS !== "undefined" ? TRIPS : []).find(t => t.id === id) || null;
-    return mockFetch(trip);
+    return mockFetch((typeof TRIPS !== "undefined" ? TRIPS : []).find((t) => t.id === id) || null);
   }
-
-  const res = await fetch(`/api/v1/travel/trips/${id}`);
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  const res = await apiRequest(`/trips/${encodeURIComponent(id)}`, { method: "GET" });
+  return res?.data?.trip || null;
 }
 
-/* ========================================================================= */
-/* 4. DISCOVER VERTICAL APIS & USER VOTES (PHASE 4)                          */
-/* ========================================================================= */
-
 /**
- * Overlays client upvote/downvote delta from localStorage onto a spot model.
+ * Creates a new travel squad trip.
+ * Route: POST /api/v1/trips
  *
- * @function applyStoredVotes
- * @param {Object} place - Spot entity
- * @returns {Object} Hydrated spot with current user vote state
+ * @async
+ * @function createTrip
+ * @param {Object} tripData
+ * @returns {Promise<Object>}
  */
-function applyStoredVotes(place) {
-  if (!place) return null;
-  const clone = { ...place };
-  try {
-    const storedVotes = JSON.parse(localStorage.getItem("jhoomrahi_user_votes") || "{}");
-    const vote = storedVotes[clone.id];
-    if (vote === "up") {
-      clone.userVote = "up";
-      clone.upvotes = (clone.upvotes || 0) + 1;
-    } else if (vote === "down") {
-      clone.userVote = "down";
-      clone.downvotes = (clone.downvotes || 0) + 1;
-    } else {
-      clone.userVote = null;
-    }
-  } catch (err) {
-    console.warn("Could not parse user votes from localStorage", err);
-  }
-  return clone;
+async function createTrip(tripData) {
+  const res = await apiRequest("/trips", {
+    method: "POST",
+    body: JSON.stringify(tripData),
+    fallbackToast: "Failed to create trip. Please try again.",
+  });
+  return res?.data?.trip || res?.data;
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/discover/places
- * Query Parameters:
- *   - category: string ("all" | "food" | "places" | "fun")
- *   - city: string ("all" | "Bengaluru" | "Delhi" | "Pune" | "Jaipur")
- *   - priceLevel: number (1 | 2 | 3)
- *   - tag: string (e.g. "#LateNight", "#WiFiSpot")
- *   - search: string
+ * Updates an existing trip owned by the authenticated host.
+ * Route: PUT /api/v1/trips/:id
+ *
+ * @async
+ * @function updateTrip
+ * @param {string} id
+ * @param {Object} tripData
+ * @returns {Promise<Object>}
+ */
+async function updateTrip(id, tripData) {
+  const res = await apiRequest(`/trips/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(tripData),
+    fallbackToast: "Failed to update trip. Please try again.",
+  });
+  return res?.data?.trip || res?.data;
+}
+
+/**
+ * Deletes a trip owned by the authenticated host.
+ * Route: DELETE /api/v1/trips/:id
+ *
+ * @async
+ * @function deleteTrip
+ * @param {string} id
+ * @returns {Promise<Object>}
+ */
+async function deleteTrip(id) {
+  return apiRequest(`/trips/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    fallbackToast: "Failed to delete trip. Please try again.",
+  });
+}
+
+/**
+ * Joins a trip squad.
+ * Route: POST /api/v1/trips/:id/join
+ *
+ * @async
+ * @function joinTrip
+ * @param {string} id
+ * @returns {Promise<Object>}
+ */
+async function joinTrip(id) {
+  const res = await apiRequest(`/trips/${encodeURIComponent(id)}/join`, {
+    method: "POST",
+    fallbackToast: "Failed to join trip squad. Please try again.",
+  });
+  return res?.data?.trip || res?.data;
+}
+
+/**
+ * Leaves a trip squad.
+ * Route: DELETE /api/v1/trips/:id/leave
+ *
+ * @async
+ * @function leaveTrip
+ * @param {string} id
+ * @returns {Promise<Object>}
+ */
+async function leaveTrip(id) {
+  const res = await apiRequest(`/trips/${encodeURIComponent(id)}/leave`, {
+    method: "DELETE",
+    fallbackToast: "Failed to leave trip squad. Please try again.",
+  });
+  return res?.data?.trip || res?.data;
+}
+
+/* ========================================================================= */
+/* 5. DISCOVER VERTICAL APIS                                                 */
+/* ========================================================================= */
+
+/**
+ * Lists curated city spots across food, places, and fun.
+ * Route: GET /api/v1/discover/places
  *
  * @async
  * @function getPlaces
- * @param {string} [category="all"] - Target category
- * @param {string} [city="all"] - Target city
- * @param {Object} [filters={}] - Filter criteria
- * @returns {Promise<Array>} Ranked places with community vote counts
+ * @param {string} [category="all"]
+ * @param {string} [city="all"]
+ * @param {Object} [filters={}] - { search, priceLevel, tag, sortBy, page, limit }
+ * @returns {Promise<Array>}
  */
 async function getPlaces(category = "all", city = "all", filters = {}) {
-  if (USE_MOCK) {
-    if (typeof PLACES === "undefined") {
-      console.error("PLACES array not loaded in data.js");
-      return mockFetch([]);
-    }
-
-    let results = PLACES.map(p => applyStoredVotes(p));
-
-    if (category && category !== "all" && category !== "All") {
-      results = results.filter(p => p.category && p.category.toLowerCase() === category.toLowerCase());
-    }
-
-    if (city && city !== "all" && city !== "All") {
-      results = results.filter(p => p.city && p.city.toLowerCase() === city.toLowerCase());
-    }
-
-    if (filters.priceLevel && filters.priceLevel !== "all") {
-      results = results.filter(p => p.priceLevel === Number(filters.priceLevel));
-    }
-
-    if (filters.tag && filters.tag !== "all") {
-      results = results.filter(p => p.tags && p.tags.some(t => t.toLowerCase() === filters.tag.toLowerCase()));
-    }
-
-    if (filters.search && filters.search.trim()) {
-      const q = filters.search.toLowerCase().trim();
-      results = results.filter(p =>
-        (p.name && p.name.toLowerCase().includes(q)) ||
-        (p.area && p.area.toLowerCase().includes(q)) ||
-        (p.city && p.city.toLowerCase().includes(q)) ||
-        (p.tagline && p.tagline.toLowerCase().includes(q)) ||
-        (p.tags && p.tags.some(t => t.toLowerCase().includes(q)))
-      );
-    }
-
-    return mockFetch(results);
-  }
-
-  const queryParams = new URLSearchParams({ category, city, ...filters }).toString();
-  const res = await fetch(`/api/v1/discover/places?${queryParams}`);
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  const params = {
+    category,
+    city,
+    limit: 50,
+    ...filters,
+  };
+  const qs = buildQueryString(params);
+  const res = await apiRequest(`/discover/places${qs}`, { method: "GET" });
+  const places = res?.data?.places || [];
+  return Array.isArray(places) ? places.map(normalizePlace) : [];
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/discover/places/:id
+ * Fetches a single discover spot by ID.
+ * Route: GET /api/v1/discover/places/:id
+ * Returns null when the place is not found (404); rethrows network/server errors.
  *
  * @async
  * @function getPlaceById
- * @param {string} id - Place ID (e.g. "place-food-blr-01")
- * @returns {Promise<Object|null>} Spot details or null
+ * @param {string} id
+ * @returns {Promise<Object|null>}
  */
 async function getPlaceById(id) {
-  if (!id) return mockFetch(null);
-
-  if (USE_MOCK) {
-    if (typeof PLACES === "undefined") return mockFetch(null);
-    const found = PLACES.find(p => p.id === id);
-    if (!found) return mockFetch(null);
-    return mockFetch(applyStoredVotes(found));
-  }
-
-  const res = await fetch(`/api/v1/discover/places/${id}`);
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
-}
-
-/* ========================================================================= */
-/* 5. MESSAGING, CHAT & COMMUNITIES (PHASE 5 & 6)                            */
-/* ========================================================================= */
-
-/**
- * Retrieves persisted chats or falls back to seed data.
- *
- * @function getStoredChats
- * @returns {Array} List of chat conversations
- */
-function getStoredChats() {
+  if (!id) return null;
   try {
-    const raw = localStorage.getItem("jhoomrahi_chats");
-    if (raw) {
-      return JSON.parse(raw);
+    const res = await apiRequest(`/discover/places/${encodeURIComponent(id)}`, {
+      method: "GET",
+      silent: true,
+    });
+    return res?.data?.place ? normalizePlace(res.data.place) : null;
+  } catch (err) {
+    if (err && err.status === 404) {
+      return null;
     }
-  } catch (err) {
-    console.warn("Error reading jhoomrahi_chats from localStorage", err);
+    notifyApiError(err?.message || "Failed to load spot details. Please try again.");
+    throw err;
   }
-  return typeof CHATS !== "undefined" ? JSON.parse(JSON.stringify(CHATS)) : [];
 }
 
 /**
- * Persists updated chats array to localStorage.
+ * Casts, toggles, or switches an upvote/downvote on a Discover place.
+ * Route: POST /api/v1/discover/places/:id/vote
  *
- * @function setStoredChats
- * @param {Array} chatsList - Array of conversations
- * @returns {void}
+ * @async
+ * @function votePlace
+ * @param {string} id
+ * @param {"up" | "down"} voteType
+ * @param {"up" | "down" | null} [previousVote=null]
+ * @returns {Promise<{place: Object|null, userVote: "up" | "down" | null}>}
  */
-function setStoredChats(chatsList) {
-  try {
-    localStorage.setItem("jhoomrahi_chats", JSON.stringify(chatsList));
-  } catch (err) {
-    console.warn("Error saving jhoomrahi_chats to localStorage", err);
-  }
+async function votePlace(id, voteType, previousVote = null) {
+  const res = await apiRequest(`/discover/places/${encodeURIComponent(id)}/vote`, {
+    method: "POST",
+    body: JSON.stringify({ voteType, previousVote }),
+    fallbackToast: "Failed to record your vote. Please try again.",
+  });
+  const place = res?.data?.place ? normalizePlace(res.data.place) : null;
+  return {
+    place,
+    userVote: res?.data?.userVote ?? place?.userVote ?? null,
+  };
 }
 
+/* ========================================================================= */
+/* 6. MESSAGING, CHAT & COMMUNITIES APIS                                     */
+/* ========================================================================= */
+
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/chats
- * Headers: Authorization: Bearer <jwt>
- *
- * Success Response (200 OK):
- * [
- *   {
- *     "id": "chat-01",
- *     "name": "Aarav Sharma",
- *     "avatar": "...",
- *     "lastMessage": "Hey! When can you visit the HSR flat?",
- *     "time": "10:30 AM",
- *     "unread": 0,
- *     "online": true
- *   }
- * ]
+ * Lists all chat threads for the authenticated user.
+ * Route: GET /api/v1/chats
  *
  * @async
  * @function getChats
- * @returns {Promise<Array>} List of chat conversation threads
+ * @param {Object} [filters={}] - { search, page, limit }
+ * @returns {Promise<Array>}
  */
-async function getChats() {
-  if (USE_MOCK) {
-    const chats = getStoredChats();
-    return mockFetch(chats);
-  }
-  const res = await fetch("/api/v1/chats");
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+async function getChats(filters = {}) {
+  if (USE_MOCK) return mockFetch(typeof CHATS !== "undefined" ? CHATS : []);
+
+  const qs = buildQueryString(filters);
+  const res = await apiRequest(`/chats${qs}`, { method: "GET" });
+  return res?.data?.chats || [];
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/chats/:id
- * Headers: Authorization: Bearer <jwt>
+ * Fetches a single chat thread with its paginated message history.
+ * Route: GET /api/v1/chats/:id
  *
  * @async
  * @function getChatById
- * @param {string} id - Conversation ID (e.g. "chat-01")
- * @returns {Promise<Object|null>} Conversation entity or null
+ * @param {string} id - Chat UUID
+ * @param {Object} [query={}] - { page, limit }
+ * @returns {Promise<Object|null>} Chat object enriched with `.messages` array
  */
-async function getChatById(id) {
-  if (!id) return mockFetch(null);
-
+async function getChatById(id, query = {}) {
+  if (!id) return null;
   if (USE_MOCK) {
-    const chats = getStoredChats();
-    const found = chats.find(c => c.id === id);
-    return mockFetch(found || null);
+    return mockFetch((typeof CHATS !== "undefined" ? CHATS : []).find((c) => c.id === id) || null);
   }
-  const res = await fetch(`/api/v1/chats/${id}`);
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+
+  const qs = buildQueryString(query);
+  const res = await apiRequest(`/chats/${encodeURIComponent(id)}${qs}`, { method: "GET" });
+  const chat = res?.data?.chat || null;
+  if (!chat) return null;
+  return {
+    ...chat,
+    messages: res?.data?.messages || [],
+    pagination: res?.pagination || null,
+  };
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  POST
- * Route:   /api/v1/chats/:chatId/messages
- * Headers:
- *   - Authorization: Bearer <jwt>
- *   - Content-Type: application/json
+ * Searches registered users by name (excluding the current user).
+ * Route: GET /api/v1/users/search?q=...
  *
- * Request Body Schema:
- * {
- *   "id": "msg-123",
- *   "sender": "me",
- *   "text": "Sounds good! I will be there at 5 PM.",
- *   "time": "4:15 PM",
- *   "gif": null,
- *   "isPiiBlocked": false
- * }
+ * @async
+ * @function searchUsers
+ * @param {string} [query=""] - Search substring for user name
+ * @returns {Promise<Array<{id: string, name: string, avatar: string|null, role: string}>>}
+ */
+async function searchUsers(query = "") {
+  const qs = buildQueryString({ q: query });
+  const res = await apiRequest(`/users/search${qs}`, {
+    method: "GET",
+    fallbackToast: "Failed to search users. Please try again.",
+  });
+  return res?.data?.users || [];
+}
+
+/**
+ * Creates (or retrieves an existing 1-on-1) chat thread.
+ * Route: POST /api/v1/chats
  *
- * Success Response (201 Created):
- * {
- *   "success": true,
- *   "messageId": "msg-123",
- *   "timestamp": "2026-11-13T16:45:00Z"
- * }
+ * @async
+ * @function createChat
+ * @param {Object} payload - { participantId?: string, participantIds?: string[], name?: string, contextTag?: string, isGroup?: boolean }
+ * @returns {Promise<Object>}
+ */
+async function createChat(payload) {
+  const res = await apiRequest("/chats", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    fallbackToast: "Failed to start conversation. Please try again.",
+  });
+  return res?.data?.chat || res?.data;
+}
+
+/**
+ * Persists a chat message via REST fallback (real-time path uses Socket.io `send_message`).
+ * Route: POST /api/v1/chats/:id/messages
  *
  * @async
  * @function sendChatMessage
- * @param {string} chatId - Target chat thread ID
- * @param {Object} messageObj - Message model
- * @returns {Promise<Object>} Updated conversation object
+ * @param {string} chatId
+ * @param {Object} messageObj - { text, type? }
+ * @returns {Promise<Object>}
  */
 async function sendChatMessage(chatId, messageObj) {
-  if (USE_MOCK) {
-    const chats = getStoredChats();
-    const chat = chats.find(c => c.id === chatId);
-    if (chat) {
-      if (!chat.messages) chat.messages = [];
-      chat.messages.push(messageObj);
-      if (!messageObj.isPiiBlocked) {
-        chat.lastMessage = messageObj.text;
-      }
-      chat.time = messageObj.time || "Just now";
-      setStoredChats(chats);
-      return mockFetch(chat);
-    }
-    return mockFetch(null);
-  }
-  const res = await fetch(`/api/v1/chats/${chatId}/messages`, {
+  const normalizedType = (
+    messageObj?.type || (messageObj?.gif ? "GIF" : "TEXT")
+  ).toUpperCase();
+
+  const res = await apiRequest(`/chats/${encodeURIComponent(chatId)}/messages`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(messageObj)
+    body: JSON.stringify({
+      text: messageObj?.text || "",
+      type: normalizedType,
+    }),
+    fallbackToast: "Failed to send message. Please try again.",
   });
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  return res?.data?.message || res?.data;
 }
 
 /**
- * Retrieves persisted communities or falls back to seed data.
+ * Deletes a chat thread.
+ * Route: DELETE /api/v1/chats/:id
  *
- * @function getStoredCommunities
- * @returns {Array} List of communities
+ * @async
+ * @function deleteChat
+ * @param {string} chatId
+ * @returns {Promise<Object>}
  */
-function getStoredCommunities() {
-  try {
-    const raw = localStorage.getItem("jhoomrahi_communities");
-    if (raw) {
-      return JSON.parse(raw);
-    }
-  } catch (err) {
-    console.warn("Error reading jhoomrahi_communities from localStorage", err);
-  }
-  return typeof COMMUNITIES !== "undefined" ? JSON.parse(JSON.stringify(COMMUNITIES)) : [];
+async function deleteChat(chatId) {
+  return apiRequest(`/chats/${encodeURIComponent(chatId)}`, {
+    method: "DELETE",
+    fallbackToast: "Failed to delete chat. Please try again.",
+  });
 }
 
 /**
- * Persists updated communities array to localStorage.
- *
- * @function setStoredCommunities
- * @param {Array} commList - Array of communities
- * @returns {void}
- */
-function setStoredCommunities(commList) {
-  try {
-    localStorage.setItem("jhoomrahi_communities", JSON.stringify(commList));
-  } catch (err) {
-    console.warn("Error saving jhoomrahi_communities to localStorage", err);
-  }
-}
-
-/**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  GET
- * Route:   /api/v1/communities
- * Headers: None required
+ * Lists communities with optional city/category/search filters.
+ * Route: GET /api/v1/communities
  *
  * @async
  * @function getCommunities
- * @returns {Promise<Array>} List of communities with feeds
+ * @param {Object} [filters={}] - { search, city, category, sortBy, page, limit }
+ * @returns {Promise<Array>}
  */
-async function getCommunities() {
-  if (USE_MOCK) {
-    const comms = getStoredCommunities();
-    return mockFetch(comms);
-  }
-  const res = await fetch("/api/v1/communities");
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+async function getCommunities(filters = {}) {
+  if (USE_MOCK) return mockFetch(typeof COMMUNITIES !== "undefined" ? COMMUNITIES : []);
+
+  const qs = buildQueryString(filters);
+  const res = await apiRequest(`/communities${qs}`, { method: "GET" });
+  return res?.data?.communities || [];
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  POST
- * Route:   /api/v1/communities/:communityId/toggle-join
- * Headers: Authorization: Bearer <jwt>
+ * Fetches a single community by UUID.
+ * Route: GET /api/v1/communities/:id
+ *
+ * @async
+ * @function getCommunityById
+ * @param {string} id
+ * @returns {Promise<Object|null>}
+ */
+async function getCommunityById(id) {
+  if (!id) return null;
+  const res = await apiRequest(`/communities/${encodeURIComponent(id)}`, { method: "GET" });
+  return res?.data?.community || null;
+}
+
+/**
+ * Creates a new community.
+ * Route: POST /api/v1/communities
+ *
+ * @async
+ * @function createCommunity
+ * @param {Object} data
+ * @returns {Promise<Object>}
+ */
+async function createCommunity(data) {
+  const res = await apiRequest("/communities", {
+    method: "POST",
+    body: JSON.stringify(data),
+    fallbackToast: "Failed to create community. Please try again.",
+  });
+  return res?.data?.community || res?.data;
+}
+
+/**
+ * Joins a community.
+ * Route: POST /api/v1/communities/:id/join
+ *
+ * @async
+ * @function joinCommunity
+ * @param {string} communityId
+ * @returns {Promise<Object>}
+ */
+async function joinCommunity(communityId) {
+  const res = await apiRequest(`/communities/${encodeURIComponent(communityId)}/join`, {
+    method: "POST",
+    fallbackToast: "Failed to join community. Please try again.",
+  });
+  return res?.data?.community || res?.data;
+}
+
+/**
+ * Leaves a community.
+ * Route: DELETE /api/v1/communities/:id/leave
+ *
+ * @async
+ * @function leaveCommunity
+ * @param {string} communityId
+ * @returns {Promise<Object>}
+ */
+async function leaveCommunity(communityId) {
+  const res = await apiRequest(`/communities/${encodeURIComponent(communityId)}/leave`, {
+    method: "DELETE",
+    fallbackToast: "Failed to leave community. Please try again.",
+  });
+  return res?.data?.community || res?.data;
+}
+
+/**
+ * Toggles community membership by calling join or leave endpoint.
  *
  * @async
  * @function toggleCommunityJoin
- * @param {string} communityId - ID of community
- * @returns {Promise<Object>} Updated community object with new membership count
+ * @param {string} communityId
+ * @param {boolean} [isCurrentlyJoined=false]
+ * @returns {Promise<Object>}
  */
-async function toggleCommunityJoin(communityId) {
-  if (USE_MOCK) {
-    const comms = getStoredCommunities();
-    const target = comms.find(c => c.id === communityId);
-    if (target) {
-      target.isJoined = !target.isJoined;
-      target.members = target.isJoined ? target.members + 1 : Math.max(0, target.members - 1);
-      target.membersDisplay = `${(target.members / 1000).toFixed(1)}k members`;
-      setStoredCommunities(comms);
-      return mockFetch(target);
-    }
-    return mockFetch(null);
-  }
-  const res = await fetch(`/api/v1/communities/${communityId}/toggle-join`, { method: "POST" });
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+async function toggleCommunityJoin(communityId, isCurrentlyJoined = false) {
+  return isCurrentlyJoined
+    ? leaveCommunity(communityId)
+    : joinCommunity(communityId);
 }
 
 /**
- * BACKEND REST ENDPOINT SPECIFICATION:
- * Method:  POST
- * Route:   /api/v1/communities/:communityId/posts
- * Headers:
- *   - Authorization: Bearer <jwt>
- *   - Content-Type: application/json
- *
- * Request Body Schema:
- * {
- *   "id": "post-xyz",
- *   "author": { "name": "Rohan Deshmukh", "role": "SDE-1 @ Swiggy", "avatar": "..." },
- *   "content": "Hosting open-source session this weekend!",
- *   "tags": ["#Meetup", "#Devs"]
- * }
+ * Creates a post inside a community feed.
+ * Route: POST /api/v1/communities/:id/posts
  *
  * @async
  * @function createCommunityPost
- * @param {string} communityId - Community ID
- * @param {Object} postObj - Feed post entity
- * @returns {Promise<Object>} Created post
+ * @param {string} communityId
+ * @param {Object} postObj
+ * @returns {Promise<Object>}
  */
 async function createCommunityPost(communityId, postObj) {
-  if (USE_MOCK) {
-    const comms = getStoredCommunities();
-    const target = comms.find(c => c.id === communityId);
-    if (target) {
-      if (!target.posts) target.posts = [];
-      target.posts.unshift(postObj);
-      setStoredCommunities(comms);
-      return mockFetch(postObj);
-    }
-    return mockFetch(null);
-  }
-  const res = await fetch(`/api/v1/communities/${communityId}/posts`, {
+  const res = await apiRequest(`/communities/${encodeURIComponent(communityId)}/posts`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(postObj)
+    body: JSON.stringify(postObj),
+    fallbackToast: "Failed to publish post. Please try again.",
   });
-  if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-  return res.json();
+  return res?.data?.post || res?.data || res;
+}
+
+/**
+ * Likes or unlikes a post inside a community feed.
+ * Route: POST /api/v1/communities/:id/posts/:postId/like
+ *
+ * @async
+ * @function toggleCommunityPostLike
+ * @param {string} communityId
+ * @param {string} postId
+ * @param {"like"|"unlike"} [action="like"]
+ * @returns {Promise<Object>}
+ */
+async function toggleCommunityPostLike(communityId, postId, action = "like") {
+  const res = await apiRequest(
+    `/communities/${encodeURIComponent(communityId)}/posts/${encodeURIComponent(postId)}/like`,
+    {
+      method: "POST",
+      body: JSON.stringify({ action }),
+      silent: true,
+    }
+  );
+  return res?.data?.post || res?.data;
+}
+
+/**
+ * Updates the authenticated user's profile.
+ * Route: PUT /api/v1/users/me
+ *
+ * @async
+ * @function updateMyProfile
+ * @param {Object} profileData
+ * @returns {Promise<Object>}
+ */
+async function updateMyProfile(profileData) {
+  const res = await apiRequest("/users/me", {
+    method: "PUT",
+    body: JSON.stringify(profileData),
+    fallbackToast: "Failed to update profile. Please try again.",
+  });
+  return res?.data?.user || res?.data;
+}
+
+/* ========================================================================= */
+/* 7. CONNECTIONS APIS                                                       */
+/* ========================================================================= */
+
+/**
+ * Lists the authenticated user's connections and pending requests.
+ * Route: GET /api/v1/connections
+ *
+ * @async
+ * @function getConnections
+ * @param {Object} [filters={}] - { status, direction, page, limit }
+ * @returns {Promise<Array>}
+ */
+async function getConnections(filters = {}) {
+  const qs = buildQueryString(filters);
+  const res = await apiRequest(`/connections${qs}`, { method: "GET" });
+  return res?.data?.connections || [];
+}
+
+/**
+ * Sends a roommate/travel connection request.
+ * Route: POST /api/v1/connections
+ *
+ * @async
+ * @function sendConnectionRequest
+ * @param {string} receiverId
+ * @returns {Promise<Object>}
+ */
+async function sendConnectionRequest(receiverId) {
+  const res = await apiRequest("/connections", {
+    method: "POST",
+    body: JSON.stringify({ receiverId }),
+    fallbackToast: "Failed to send connection request. Please try again.",
+  });
+  return res?.data?.connection || res?.data;
+}
+
+/**
+ * Accepts or declines an incoming connection request.
+ * Route: PATCH /api/v1/connections/:id
+ *
+ * @async
+ * @function respondToConnection
+ * @param {string} connectionId
+ * @param {"ACCEPTED"|"DECLINED"} status
+ * @returns {Promise<Object>}
+ */
+async function respondToConnection(connectionId, status) {
+  const res = await apiRequest(`/connections/${encodeURIComponent(connectionId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+    fallbackToast: "Failed to update connection request. Please try again.",
+  });
+  return res?.data?.connection || res?.data;
+}
+
+/**
+ * Removes or cancels a connection.
+ * Route: DELETE /api/v1/connections/:id
+ *
+ * @async
+ * @function deleteConnection
+ * @param {string} connectionId
+ * @returns {Promise<Object>}
+ */
+async function deleteConnection(connectionId) {
+  return apiRequest(`/connections/${encodeURIComponent(connectionId)}`, {
+    method: "DELETE",
+    fallbackToast: "Failed to remove connection. Please try again.",
+  });
 }

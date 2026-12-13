@@ -63,7 +63,7 @@
   <!-- Lucide Icons CDN -->
   <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
 </head>
-<body class="bg-white dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased selection:bg-indigo-500 selection:text-white overflow-x-clip w-full max-w-full" x-data="{ mobileMenuOpen: false }">
+<body class="min-h-screen flex flex-col bg-white dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased selection:bg-indigo-500 selection:text-white overflow-x-clip w-full max-w-full" x-data="{ mobileMenuOpen: false }">
 
   <!-- ========================================================================= -->
   <!-- NATIVE APP MOBILE HEADER (< 768px)                                        -->
@@ -183,7 +183,7 @@
   <!-- ========================================================================= -->
   <!-- 2. MULTI-STEP POST WIZARD                                                 -->
   <!-- ========================================================================= -->
-  <main class="max-w-6xl w-full max-w-full mx-auto px-4 sm:px-6 pt-8 pb-20">
+  <main class="flex-1 max-w-6xl w-full max-w-full mx-auto px-4 sm:px-6 pt-8 pb-12">
     
     <!-- Title & Subtitle -->
     <div class="max-w-2xl mb-8">
@@ -295,12 +295,25 @@
 
             <div>
               <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Category *</label>
-              <select id="post-type" class="input text-xs py-2.5">
+              <select id="post-type" class="input text-xs px-3.5 py-2.5">
                 <option value="PG / Co-Living">PG / Co-Living Room</option>
                 <option value="Shared Flat">Shared Flat (1 Room Vacant)</option>
                 <option value="1BHK Studio">Entire 1BHK / Studio</option>
                 <option value="Student PG">Student Hostel / PG</option>
               </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Property Photo <span class="font-normal text-slate-400">(Optional)</span></label>
+              <div class="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40">
+                <label for="post-image" class="btn btn-secondary text-xs py-2 px-3.5 rounded-xl cursor-pointer inline-flex items-center gap-1.5 shrink-0">
+                  <i data-lucide="image-plus" class="w-4 h-4 text-indigo-600"></i>
+                  <span>Upload Photo</span>
+                </label>
+                <input type="file" id="post-image" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden">
+                <span id="post-image-name" class="text-xs text-slate-500 dark:text-slate-400 truncate flex-1">PNG, JPG or WEBP up to 10MB</span>
+                <button type="button" id="post-image-clear" onclick="clearStayImageUpload()" class="hidden text-xs font-semibold text-rose-600 hover:underline shrink-0">Remove</button>
+              </div>
             </div>
           </div>
 
@@ -423,7 +436,7 @@
                 id="post-desc" 
                 rows="3" 
                 placeholder="Describe your flat or room, commute options, and what kind of flatmate you're looking for..." 
-                class="input text-xs leading-relaxed"></textarea>
+                class="input text-xs px-3.5 py-2.5 leading-relaxed"></textarea>
             </div>
           </div>
 
@@ -457,7 +470,7 @@
 
         <div class="card overflow-hidden shadow-lg border border-slate-200 dark:border-slate-800">
           <div class="h-44 bg-slate-200 dark:bg-slate-800 relative">
-            <img src="https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800" alt="Preview" class="w-full h-full object-cover" loading="lazy" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600';">
+            <img id="preview-image" src="https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800" alt="Preview" class="w-full h-full object-cover" loading="lazy" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600';">
             <div class="absolute bottom-3 left-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3 py-1 rounded-xl shadow-sm border border-slate-200/50">
               <span id="preview-rent" class="font-heading font-bold text-sm text-slate-900 dark:text-white">₹14,500/mo</span>
             </div>
@@ -507,6 +520,10 @@
       </div>
     </div>
   </div>
+
+  <footer class="mt-auto py-4 text-center text-[11px] text-slate-400 dark:text-slate-500">
+    © <span id="current-year">2026</span> JhoomRahi
+  </footer>
 
   <!-- Scripts -->
   <script src="../assets/js/data.js"></script>

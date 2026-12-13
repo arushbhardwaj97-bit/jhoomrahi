@@ -865,3 +865,36 @@ html.dark .ambient-mesh-canvas .aurora-orb-3 {
   100% { transform: translate3d(-35px, 20px, 0) scale(0.96); }
 }
 
+/* === 9. MOBILE UX POLISH (375px VIEWPORT SAFETY & INPUT PADDING) === */
+@media (max-width: 639.98px) {
+  .input,
+  textarea.input,
+  select.input {
+    padding: 0.75rem 0.95rem !important;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  input.input.pl-11 {
+    padding-left: 2.75rem !important;
+  }
+
+  input.input.pr-11 {
+    padding-right: 2.75rem !important;
+  }
+
+  .toast,
+  #toast-container {
+    left: 0.75rem;
+    right: 0.75rem;
+    max-width: calc(100vw - 1.5rem);
+  }
+}
+
+.grid > *,
+.flex > * {
+  min-width: 0;
+}
+
+

@@ -8,17 +8,113 @@
  * 4. Post listing: multi-step form with live preview, localStorage persistence, confetti
  */
 
-// Global State for Stay Vertical
+// Global State for Stay Vertical (100% API-backed, no localStorage)
 const StayState = {
   activeGenderTab: "all",
   roommates: [],
   pgs: [],
-  savedPGs: JSON.parse(localStorage.getItem("jhoomrahi_saved_pgs") || "[]"),
-  quizAnswers: JSON.parse(localStorage.getItem("jhoomrahi_quiz_answers") || "null"),
-  connections: JSON.parse(localStorage.getItem("jhoomrahi_connection_requests") || "[]"),
+  savedPGs: [],
+  quizAnswers: null,
+  connections: [],
   currentQuizIndex: 0,
-  activeDetailPG: null
+  activeDetailPG: null,
+  uploadedPgImageBase64: null
 };
+
+const DEFAULT_PG_IMAGE = "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800";
+
+function escapeStayHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function normalizePG(raw) {
+  if (!raw) return null;
+  const ownerObj = raw.owner || raw.host || {};
+  const ownerName = ownerObj.name || "Property Owner";
+  const rent = Number(raw.rent || 0);
+  const deposit = Number(raw.deposit || 0);
+  const genderLower = String(raw.gender || "UNISEX").toLowerCase();
+  const images = Array.isArray(raw.images) && raw.images.length > 0 ? raw.images : [DEFAULT_PG_IMAGE];
+
+  return {
+    ...raw,
+    gender: genderLower,
+    roomType: raw.roomType || raw.type || "PG / Co-Living",
+    rent,
+    deposit,
+    displayRent: raw.displayRent || `${formatINR(rent)}/mo`,
+    displayDeposit: raw.displayDeposit || `${formatINR(deposit)}`,
+    amenities: Array.isArray(raw.amenities) ? raw.amenities : [],
+    images,
+    rating: raw.rating || 4.8,
+    ownerId: raw.ownerId || ownerObj.id || null,
+    host: {
+      id: ownerObj.id || raw.ownerId || null,
+      name: ownerName,
+      role: ownerObj.role ? (typeof formatRoleLabel === "function" ? formatRoleLabel(ownerObj.role) : ownerObj.role) : "Property Owner",
+      badge: ownerObj.isVerified ? "Verified" : "Member",
+      responseRate: "within an hour"
+    },
+    description: raw.description || raw.tagline || `Verified stay in ${raw.area || ""}, ${raw.city || ""}`
+  };
+}
+
+function normalizeRoommate(raw) {
+  if (!raw) return null;
+  const userObj = raw.user || {};
+  const name = raw.name || userObj.name || "Member";
+  const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=6366f1&color=fff`;
+  const seekingLower = String(raw.seekingGender || raw.gender || "UNISEX").toLowerCase();
+  const genderNormalized = seekingLower === "unisex" ? "co-ed" : seekingLower;
+
+  const traits = raw.traits || {
+    sleep: raw.sleepHabit || "flexible",
+    food: raw.foodHabit || "pure_veg",
+    clean: raw.cleanliness || "daily_tidy",
+    work: "wfh_hybrid",
+    smoking: "non_smoker",
+    pets: "neutral"
+  };
+
+  return {
+    ...raw,
+    userId: raw.userId || userObj.id || raw.id,
+    name,
+    age: raw.age || "",
+    role: raw.role || (userObj.role && typeof formatRoleLabel === "function" ? formatRoleLabel(userObj.role) : (userObj.role || "Member")),
+    city: raw.city || userObj.city || "India",
+    avatar: raw.avatar || userObj.avatar || fallbackAvatar,
+    gender: genderNormalized,
+    seeking: genderNormalized,
+    budget: Number(raw.budget || 12000),
+    budgetDisplay: raw.budgetDisplay || `${formatINR(raw.budget || 12000)}/mo`,
+    targetAreas: Array.isArray(raw.targetAreas) ? raw.targetAreas : [],
+    bio: raw.bio || userObj.bio || "Looking for a compatible flatmate on JhoomRahi.",
+    verificationBadge: userObj.isVerified ? "Verified" : (raw.verificationBadge || "Member"),
+    traits
+  };
+}
+
+function renderStayErrorCard(message, retryFnName) {
+  return `
+    <div class="col-span-full py-12 text-center card p-8 border border-rose-200 dark:border-rose-900/50">
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-500 flex items-center justify-center mb-3">
+        <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+      </div>
+      <h3 class="font-heading font-bold text-base text-slate-900 dark:text-white">${escapeStayHtml(message)}</h3>
+      <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">Please check your connection and try again.</p>
+      <button type="button" onclick="${retryFnName}()" class="btn btn-primary text-xs py-2 px-4 rounded-xl inline-flex items-center gap-1.5">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+        <span>Try Again</span>
+      </button>
+    </div>
+  `;
+}
 
 /**
  * Compatibility Quiz 12-Question Bank
@@ -263,19 +359,38 @@ async function initRoommateMatchPage() {
   const container = document.getElementById("roommates-grid");
   if (!container) return;
 
-  // Render initial skeletons
   renderRoommateSkeletons(container, 6);
 
-  // Fetch initial roommates
   try {
-    StayState.roommates = await getRoommates("all");
+    let authUser = null;
+    if (typeof fetchCurrentAuthUser === "function") {
+      authUser = await fetchCurrentAuthUser();
+    }
+
+    const rawRoommates = await getRoommates("all");
+    StayState.roommates = (Array.isArray(rawRoommates) ? rawRoommates : []).map(normalizeRoommate).filter(Boolean);
+
+    if (authUser && typeof getConnections === "function") {
+      try {
+        const rows = await getConnections();
+        StayState.connections = (Array.isArray(rows) ? rows : []).map((row) =>
+          row.senderId === authUser.id ? row.receiverId : row.senderId
+        );
+      } catch (e) {
+        StayState.connections = [];
+      }
+    }
+
     updateRoommateScores();
     renderRoommatesList();
     setupRoommateFilterListeners();
     renderQuizBannerState();
   } catch (err) {
     console.error("Failed to load roommates", err);
-    container.innerHTML = `<div class="col-span-full py-12 text-center text-slate-500">Unable to load roommates right now.</div>`;
+    container.innerHTML = renderStayErrorCard("Failed to load roommates. Please try again.", "initRoommateMatchPage");
+    const countEl = document.getElementById("roommates-count");
+    if (countEl) countEl.textContent = "Unable to load roommates";
+    if (typeof lucide !== "undefined") lucide.createIcons();
   }
 }
 
@@ -390,7 +505,7 @@ function renderRoommatesList() {
 
   let html = "";
   filtered.forEach(r => {
-    const isRequested = StayState.connections.includes(r.id);
+    const isRequested = StayState.connections.includes(r.userId) || StayState.connections.includes(r.id);
     const score = r.matchScore || 90;
     
     // Trait chips formatting
@@ -424,7 +539,7 @@ function renderRoommatesList() {
               <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900" title="Active today"></span>
             </div>
             <div class="min-w-0 flex-1">
-              <h3 class="font-heading font-bold text-lg text-slate-900 dark:text-white truncate">${r.name}, ${r.age}</h3>
+              <h3 class="font-heading font-bold text-lg text-slate-900 dark:text-white truncate">${escapeStayHtml(r.name)}${r.age ? `, ${escapeStayHtml(r.age)}` : ""}</h3>
               <p class="text-xs font-medium text-indigo-600 dark:text-indigo-400 truncate">${r.role}</p>
               <p class="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
                 <i data-lucide="map-pin" class="w-3.5 h-3.5 flex-shrink-0"></i>
@@ -791,7 +906,6 @@ function handleQuizPrev() {
  */
 function finishQuiz() {
   StayState.quizAnswers = { ...tempAnswers };
-  localStorage.setItem("jhoomrahi_quiz_answers", JSON.stringify(StayState.quizAnswers));
 
   closeQuizModal();
 
@@ -998,7 +1112,7 @@ function openConnectModal(roommateId) {
       <button type="button" onclick="closeConnectModal()" class="btn btn-ghost text-xs py-2 px-3.5 rounded-xl">
         Cancel
       </button>
-      <button type="button" onclick="if(requireLogin('connect')) { sendConnectionRequest('${r.id}'); }" class="btn btn-primary text-xs py-2 px-5 rounded-xl flex items-center gap-1.5 font-bold shadow-md">
+      <button type="button" id="connect-submit-btn" onclick="if(requireLogin('connect')) { handleSendRoommateConnection('${r.id}'); }" class="btn btn-primary text-xs py-2 px-5 rounded-xl flex items-center gap-1.5 font-bold shadow-md">
         <i data-lucide="send" class="w-3.5 h-3.5"></i>
         <span>Send Request</span>
       </button>
@@ -1025,34 +1139,53 @@ function closeConnectModal() {
 }
 
 /**
- * Dispatches simulated connection request and persists to jhoomrahi_connection_requests.
- * @function sendConnectionRequest
- * @param {string} roommateId - Candidate ID
- * @returns {void}
+ * Dispatches real connection request via POST /api/v1/connections.
+ * @async
+ * @function handleSendRoommateConnection
+ * @param {string} roommateId - Candidate profile ID
+ * @returns {Promise<void>}
  */
-function sendConnectionRequest(roommateId) {
+async function handleSendRoommateConnection(roommateId) {
   if (typeof requireAuth === "function" && !requireAuth()) {
     return;
   }
-  const msgInput = document.getElementById("connect-message-input");
-  const msg = msgInput ? msgInput.value : "";
 
-  if (!StayState.connections.includes(roommateId)) {
-    StayState.connections.push(roommateId);
-    localStorage.setItem("jhoomrahi_connection_requests", JSON.stringify(StayState.connections));
+  const r = StayState.roommates.find((item) => item.id === roommateId);
+  const receiverId = r?.userId || roommateId;
+
+  const submitBtn = document.getElementById("connect-submit-btn");
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Sending...";
   }
 
-  closeConnectModal();
+  try {
+    if (typeof window.sendConnectionRequest === "function") {
+      await window.sendConnectionRequest(receiverId);
+    }
 
-  // Update button state on card
-  const btn = document.getElementById(`connect-btn-${roommateId}`);
-  if (btn) {
-    btn.className = "flex-1 btn bg-slate-100 dark:bg-slate-800 text-slate-500 cursor-default text-xs py-2 px-2.5 rounded-xl flex items-center justify-center gap-1";
-    btn.innerHTML = `<i data-lucide="check" class="w-3.5 h-3.5"></i><span>Requested ✓</span>`;
-    if (typeof lucide !== "undefined") lucide.createIcons();
+    if (!StayState.connections.includes(receiverId)) {
+      StayState.connections.push(receiverId);
+    }
+
+    closeConnectModal();
+
+    const btn = document.getElementById(`connect-btn-${roommateId}`);
+    if (btn) {
+      btn.className = "flex-1 btn bg-slate-100 dark:bg-slate-800 text-slate-500 cursor-default text-xs py-2 px-2.5 rounded-xl flex items-center justify-center gap-1";
+      btn.innerHTML = `<i data-lucide="check" class="w-3.5 h-3.5"></i><span>Requested ✓</span>`;
+      if (typeof lucide !== "undefined") lucide.createIcons();
+    }
+
+    notify("In-app flatmate request sent! You'll be notified when they accept.", "success");
+  } catch (err) {
+    console.error("Failed to send connection request:", err);
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = `<i data-lucide="send" class="w-3.5 h-3.5"></i><span>Send Request</span>`;
+    }
   }
-
-  notify("In-app flatmate request sent! You'll be notified when they accept.", "success");
 }
 
 // =========================================================================
@@ -1074,12 +1207,31 @@ async function initBrowsePage() {
   renderPGSkeletons(container, 6);
 
   try {
-    StayState.pgs = await getPGs();
+    let authUser = null;
+    if (typeof fetchCurrentAuthUser === "function") {
+      authUser = await fetchCurrentAuthUser();
+    }
+
+    const rawPGs = await getPGs();
+    StayState.pgs = (Array.isArray(rawPGs) ? rawPGs : []).map(normalizePG).filter(Boolean);
+
+    if (authUser && typeof getSavedPGs === "function") {
+      try {
+        const saved = await getSavedPGs();
+        StayState.savedPGs = (Array.isArray(saved) ? saved : []).map((p) => p.id);
+      } catch (e) {
+        StayState.savedPGs = [];
+      }
+    }
+
     renderPGListings();
     setupBrowseFilterListeners();
   } catch (err) {
     console.error("Failed to load PG listings", err);
-    container.innerHTML = `<div class="col-span-full py-12 text-center text-slate-500">Failed to load stays. Please refresh.</div>`;
+    container.innerHTML = renderStayErrorCard("Failed to load stays. Please try again.", "initBrowsePage");
+    const countEl = document.getElementById("browse-count-label");
+    if (countEl) countEl.textContent = "Unable to load stays";
+    if (typeof lucide !== "undefined") lucide.createIcons();
   }
 }
 
@@ -1445,13 +1597,14 @@ function highlightMapPin(id) {
 }
 
 /**
- * Saves or removes a PG listing from user's bookmarks in localStorage.
+ * Saves or removes a PG listing from user's shortlist via backend API.
+ * @async
  * @function toggleSavePG
  * @param {string} pgId - Listing unique identifier
  * @param {Event} [event] - Optional click event
- * @returns {void}
+ * @returns {Promise<void>}
  */
-function toggleSavePG(pgId, event) {
+async function toggleSavePG(pgId, event) {
   if (event) {
     event.stopPropagation();
     event.preventDefault();
@@ -1460,16 +1613,30 @@ function toggleSavePG(pgId, event) {
   if (typeof requireAuth === "function" && !requireAuth()) {
     return;
   }
-  if (index > -1) {
-    StayState.savedPGs.splice(index, 1);
-    notify("Removed from saved stays.", "info");
-  } else {
-    StayState.savedPGs.push(pgId);
-    notify("Saved to your shortlist!", "success");
-  }
 
-  localStorage.setItem("jhoomrahi_saved_pgs", JSON.stringify(StayState.savedPGs));
-  renderPGListings();
+  const index = StayState.savedPGs.indexOf(pgId);
+  const wasSaved = index > -1;
+
+  try {
+    if (wasSaved) {
+      if (typeof unsavePG === "function") await unsavePG(pgId);
+      StayState.savedPGs = StayState.savedPGs.filter((id) => id !== pgId);
+      notify("Removed from saved stays.", "info");
+    } else {
+      if (typeof savePG === "function") await savePG(pgId);
+      StayState.savedPGs.push(pgId);
+      notify("Saved to your shortlist!", "success");
+    }
+
+    if (document.getElementById("browse-listings-grid")) {
+      renderPGListings();
+    }
+    if (StayState.activeDetailPG && StayState.activeDetailPG.id === pgId && document.getElementById("pg-detail-container")) {
+      renderDetailView(StayState.activeDetailPG);
+    }
+  } catch (err) {
+    console.error("Failed to toggle saved PG:", err);
+  }
 }
 
 // =========================================================================
@@ -1488,26 +1655,50 @@ async function initDetailPage() {
   if (!container) return;
 
   const urlParams = new URLSearchParams(window.location.search);
-  const pgId = urlParams.get("id") || "pg-blr-hsr-01";
+  const pgId = urlParams.get("id");
+
+  if (!pgId) {
+    container.innerHTML = `
+      <div class="py-20 text-center card p-10 max-w-xl mx-auto my-12">
+        <h2 class="font-heading font-bold text-xl text-slate-900 dark:text-white">No Listing Selected</h2>
+        <p class="text-sm text-slate-500 mt-2 mb-6">Pick a PG or shared flat from our verified catalog.</p>
+        <a href="browse.html" class="btn btn-primary text-sm py-2 px-5">Browse All Stays</a>
+      </div>
+    `;
+    return;
+  }
 
   try {
-    const item = await getPGById(pgId);
-    if (!item) {
+    let authUser = null;
+    if (typeof fetchCurrentAuthUser === "function") {
+      authUser = await fetchCurrentAuthUser();
+    }
+    if (authUser && typeof getSavedPGs === "function") {
+      try {
+        const saved = await getSavedPGs();
+        StayState.savedPGs = (Array.isArray(saved) ? saved : []).map((p) => p.id);
+      } catch (e) {}
+    }
+
+    const rawItem = await getPGById(pgId);
+    if (!rawItem) {
       container.innerHTML = `
         <div class="py-20 text-center card p-10 max-w-xl mx-auto my-12">
           <h2 class="font-heading font-bold text-xl text-slate-900 dark:text-white">Listing Not Found</h2>
-          <p class="text-sm text-slate-500 mt-2 mb-6">This property listing may have expired or been filled.</p>
+          <p class="text-sm text-slate-500 mt-2 mb-6">This property listing may have expired or been removed.</p>
           <a href="browse.html" class="btn btn-primary text-sm py-2 px-5">Browse All Stays</a>
         </div>
       `;
       return;
     }
 
+    const item = normalizePG(rawItem);
     StayState.activeDetailPG = item;
     renderDetailView(item);
   } catch (err) {
     console.error("Failed to render detail page", err);
-    container.innerHTML = `<div class="py-16 text-center text-slate-500">Could not load listing details.</div>`;
+    container.innerHTML = renderStayErrorCard("Failed to load listing details. Please try again.", "initDetailPage");
+    if (typeof lucide !== "undefined") lucide.createIcons();
   }
 }
 
@@ -1878,36 +2069,8 @@ function submitScheduleVisit(e) {
   if (typeof requireAuth === "function" && !requireAuth()) {
     return;
   }
-  const dateVal = document.getElementById("visit-date")?.value;
-  const timeVal = document.getElementById("visit-time")?.value;
-  const nameVal = document.getElementById("visit-name")?.value;
-  const phoneVal = document.getElementById("visit-phone")?.value;
-
-  if (!dateVal || !nameVal || !phoneVal) {
-    notify("Please fill in date, name, and phone number.", "warning");
-    return;
-  }
-
-  const inquiries = JSON.parse(localStorage.getItem("jhoomrahi_pg_inquiries") || "[]");
-  inquiries.push({
-    id: `inq-${Date.now()}`,
-    pgId: StayState.activeDetailPG?.id || "pg",
-    pgTitle: StayState.activeDetailPG?.title || "PG Stay",
-    date: dateVal,
-    time: timeVal || "11:00 AM",
-    name: nameVal,
-    phone: phoneVal,
-    createdAt: new Date().toISOString()
-  });
-  localStorage.setItem("jhoomrahi_pg_inquiries", JSON.stringify(inquiries));
-
   closeScheduleVisitModal();
-
-  if (typeof confetti === "function") {
-    confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
-  }
-
-  notify("Free visit booked! The property manager will call you to confirm.", "success");
+  notify("Visit booking API coming soon — use Direct Chat with Host to confirm your visit slot!", "info");
 }
 
 /**
@@ -1945,7 +2108,7 @@ function closeHostChatModal() {
  * @param {Event} e - Form submit event
  * @returns {void}
  */
-function sendHostMessage(e) {
+async function sendHostMessage(e) {
   if (e) e.preventDefault();
   if (typeof requireAuth === "function" && !requireAuth()) {
     return;
@@ -1957,8 +2120,36 @@ function sendHostMessage(e) {
     return;
   }
 
-  closeHostChatModal();
-  notify("Message sent directly to host! Response time is under 15 mins.", "success");
+  const ownerId = StayState.activeDetailPG?.ownerId || StayState.activeDetailPG?.host?.id;
+  if (!ownerId || typeof createChat !== "function") {
+    closeHostChatModal();
+    notify("Opening in-app chat...", "info");
+    window.location.href = "../chat.html";
+    return;
+  }
+
+  if (window.__currentUser && ownerId === window.__currentUser.id) {
+    closeHostChatModal();
+    notify("This is your own listing!", "info");
+    return;
+  }
+
+  try {
+    const chat = await createChat({
+      participantId: ownerId,
+      contextTag: `Stay • ${StayState.activeDetailPG?.title || "PG Inquiry"}`
+    });
+    if (chat && chat.id && typeof sendChatMessage === "function") {
+      await sendChatMessage(chat.id, { text: msg, type: "TEXT" });
+      closeHostChatModal();
+      window.location.href = `../chat.html?id=${encodeURIComponent(chat.id)}`;
+      return;
+    }
+    closeHostChatModal();
+    window.location.href = "../chat.html";
+  } catch (err) {
+    console.error("Failed to send host inquiry:", err);
+  }
 }
 
 // =========================================================================
@@ -1972,12 +2163,65 @@ let postStep = 1;
  * @function initPostPage
  * @returns {void}
  */
-function initPostPage() {
+async function initPostPage() {
   const form = document.getElementById("post-listing-form");
   if (!form) return;
 
   renderPostStep(1);
   setupPostLivePreview();
+  setupStayImageUpload();
+
+  if (typeof fetchCurrentAuthUser === "function") {
+    try {
+      const user = await fetchCurrentAuthUser();
+      const hostNameInput = document.getElementById("post-host-name");
+      if (user && hostNameInput && !hostNameInput.value) {
+        hostNameInput.value = user.name || "";
+      }
+    } catch (e) {}
+  }
+}
+
+function setupStayImageUpload() {
+  const fileInput = document.getElementById("post-image");
+  const nameLabel = document.getElementById("post-image-name");
+  const clearBtn = document.getElementById("post-image-clear");
+  const previewImg = document.getElementById("preview-image");
+
+  if (!fileInput) return;
+
+  fileInput.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      if (nameLabel) nameLabel.textContent = "Processing image...";
+      const base64 = await readImageFileAsBase64(file);
+      StayState.uploadedPgImageBase64 = base64;
+      if (nameLabel) nameLabel.textContent = file.name;
+      if (clearBtn) clearBtn.classList.remove("hidden");
+      if (previewImg) previewImg.src = base64;
+    } catch (err) {
+      notify(err.message || "Could not load selected image.", "error");
+      fileInput.value = "";
+      StayState.uploadedPgImageBase64 = null;
+      if (nameLabel) nameLabel.textContent = "PNG, JPG or WEBP up to 10MB";
+      if (clearBtn) clearBtn.classList.add("hidden");
+    }
+  });
+}
+
+function clearStayImageUpload() {
+  const fileInput = document.getElementById("post-image");
+  const nameLabel = document.getElementById("post-image-name");
+  const clearBtn = document.getElementById("post-image-clear");
+  const previewImg = document.getElementById("preview-image");
+
+  StayState.uploadedPgImageBase64 = null;
+  if (fileInput) fileInput.value = "";
+  if (nameLabel) nameLabel.textContent = "PNG, JPG or WEBP up to 10MB";
+  if (clearBtn) clearBtn.classList.add("hidden");
+  if (previewImg) previewImg.src = DEFAULT_PG_IMAGE;
 }
 
 /**
@@ -2106,85 +2350,89 @@ function updateLivePreview() {
  * @function publishListing
  * @returns {void}
  */
-function publishListing() {
+async function publishListing() {
+  if (typeof requireAuth === "function" && !requireAuth()) {
+    return;
+  }
+
   const title = document.getElementById("post-title")?.value.trim();
   const city = document.getElementById("post-city")?.value;
   const area = document.getElementById("post-area")?.value.trim();
-  const rent = Number(document.getElementById("post-rent")?.value);
-  const deposit = Number(document.getElementById("post-deposit")?.value) || rent;
+  const rent = parseInt(document.getElementById("post-rent")?.value || "0", 10);
+  const deposit = parseInt(document.getElementById("post-deposit")?.value || String(rent), 10);
   const type = document.getElementById("post-type")?.value || "PG / Co-Living";
-  const gender = document.getElementById("post-gender")?.value || "unisex";
-  const hostName = document.getElementById("post-host-name")?.value.trim() || "Verified Member";
-  const hostPhone = document.getElementById("post-host-phone")?.value.trim() || "+91 98765 00000";
-  const desc = document.getElementById("post-desc")?.value.trim() || "Spacious, quiet, and friendly environment with verified zero brokerage guarantee.";
-
+  const gender = String(document.getElementById("post-gender")?.value || "UNISEX").toUpperCase();
+  const description = document.getElementById("post-desc")?.value.trim();
   const checkedAmens = Array.from(document.querySelectorAll("input[name='post-amenities']:checked")).map(el => el.value);
 
-  const newListing = {
-    id: `custom-pg-${Date.now()}`,
+  if (!title || title.length < 5) {
+    notify("Listing headline must be at least 5 characters.", "warning");
+    return;
+  }
+  if (!city || !area || area.length < 2) {
+    notify("Please provide a valid city and locality.", "warning");
+    return;
+  }
+  if (!rent || rent <= 0) {
+    notify("Please enter a valid positive monthly rent.", "warning");
+    return;
+  }
+
+  const nextBtn = document.getElementById("post-next-btn");
+  const origText = nextBtn ? nextBtn.textContent : "Publish Listing 🚀";
+  if (nextBtn) {
+    nextBtn.disabled = true;
+    nextBtn.textContent = "Publishing...";
+  }
+
+  const payload = {
     title,
-    tagline: `Newly listed verified stay in ${area}`,
+    tagline: `Zero brokerage ${type} in ${area}`,
     type,
-    roomType: type,
-    gender,
+    gender: ["UNISEX", "MALE", "FEMALE"].includes(gender) ? gender : "UNISEX",
     city,
     area,
     fullAddress: `${area}, ${city}`,
     rent,
-    displayRent: `${formatINR(rent)}/mo`,
-    deposit,
-    displayDeposit: `${formatINR(deposit)} deposit`,
-    rentBreakdown: {
-      baseRent: rent,
-      maintenance: 1200,
-      electricity: "As per sub-meter",
-      securityDeposit: deposit,
-      brokerage: 0
-    },
-    verified: true,
-    rating: 5.0,
-    reviewsCount: 1,
-    matchScore: 95,
-    amenities: checkedAmens.length ? checkedAmens : ["High-Speed Wi-Fi", "RO Water", "24/7 Geyser", "Power Backup"],
-    rules: {
-      curfew: "No curfew",
-      visitors: "Guests welcome with prior notice",
-      foodPolicy: "Flexible kitchen policies",
-      smoking: "Designated open area only"
-    },
-    images: [
-      "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800",
-      "https://images.unsplash.com/photo-1598928506311-c55ded91a20c?w=800"
-    ],
-    host: {
-      name: hostName,
-      role: "Verified Lister",
-      phone: hostPhone,
-      responseRate: "Under 15 mins",
-      badge: "Verified Member"
-    },
-    description: desc
+    deposit: Number.isNaN(deposit) ? rent : Math.max(0, deposit),
+    amenities: checkedAmens.length ? checkedAmens : ["High-Speed Wi-Fi", "Power Backup"],
+    images: StayState.uploadedPgImageBase64
+      ? [StayState.uploadedPgImageBase64]
+      : [DEFAULT_PG_IMAGE]
   };
 
-  const storedListings = JSON.parse(localStorage.getItem("jhoomrahi_user_listings") || "[]");
-  storedListings.unshift(newListing);
-  localStorage.setItem("jhoomrahi_user_listings", JSON.stringify(storedListings));
+  if (description) payload.description = description;
 
-  if (typeof confetti === "function") {
-    confetti({ particleCount: 120, spread: 80, origin: { y: 0.5 } });
-  }
+  try {
+    const createdPG = await createPG(payload);
+    if (!createdPG || !createdPG.id) {
+      throw new Error("Server did not return a valid listing ID.");
+    }
 
-  const successModal = document.getElementById("post-success-modal");
-  if (successModal) {
-    successModal.classList.remove("hidden");
-    successModal.classList.add("flex");
-    const viewBtn = document.getElementById("view-published-btn");
-    if (viewBtn) viewBtn.href = `detail.html?id=${newListing.id}`;
-  } else {
-    notify("Listing published successfully!", "success");
-    setTimeout(() => {
-      window.location.href = `detail.html?id=${newListing.id}`;
-    }, 1200);
+    if (typeof confetti === "function") {
+      confetti({ particleCount: 120, spread: 80, origin: { y: 0.5 } });
+    }
+
+    const detailUrl = `detail.html?id=${encodeURIComponent(createdPG.id)}`;
+    const successModal = document.getElementById("post-success-modal");
+    if (successModal) {
+      successModal.classList.remove("hidden");
+      successModal.classList.add("flex");
+      const viewBtn = document.getElementById("view-published-btn");
+      if (viewBtn) viewBtn.href = detailUrl;
+    } else {
+      notify("Listing published successfully!", "success");
+      setTimeout(() => {
+        window.location.href = detailUrl;
+      }, 900);
+    }
+  } catch (err) {
+    console.error("Failed to publish listing:", err);
+  } finally {
+    if (nextBtn) {
+      nextBtn.disabled = false;
+      nextBtn.textContent = origText;
+    }
   }
 }
 

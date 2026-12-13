@@ -103,24 +103,29 @@ function triggerMaskedCallBridge(contactName = "User") {
 function dashboardApp() {
   return {
     currentUser: {
-      name: "Rohan Deshmukh",
-      handle: "@rohan_dev",
-      role: "SDE-1 @ Swiggy",
-      city: "Bengaluru",
-      avatar: "https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff",
-      verified: true,
-      profileCompletion: 92
+      name: "Member",
+      firstName: "there",
+      handle: "",
+      role: "Member",
+      city: "",
+      avatar: "https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff",
+      verified: false,
+      trustScore: 50,
+      profileCompletion: 40
     },
-    streakDays: 3,
-    coinBalance: 120,
-    greeting: "",
+    isLoadingDashboard: true,
+    dashboardError: "",
+    streakDays: 0,
+    coinBalance: 0,
+    greeting: "Good evening",
     timeOfDayIcon: "sun",
     stats: {
-      activeInquiries: 3,
-      tripsJoined: 2,
-      communitiesJoined: 3,
-      savedListings: 5
+      savedListings: 0,
+      tripsJoined: 0,
+      communitiesJoined: 0,
+      trustScore: 50
     },
+    unreadMessagesCount: 0,
     recentChats: [],
     nearYouStay: null,
     nearYouTrip: null,
@@ -135,7 +140,7 @@ function dashboardApp() {
 
     showCoinsToast() {
       if (typeof showToast === "function") {
-        showToast("You have 120 JhoomCoins! Redeem for rent discounts & travel perks 🪙", "info");
+        showToast(`You have ${this.coinBalance} JhoomCoins! Redeem for rent discounts & travel perks 🪙`, "info");
       }
     },
 
@@ -160,33 +165,109 @@ function dashboardApp() {
     },
 
     async loadDashboardData() {
+      this.isLoadingDashboard = true;
+      this.dashboardError = "";
       try {
-        // Load recent chats
+        // Hydrate real authenticated user via getCurrentUser / fetchCurrentAuthUser
+        let authUser = null;
+        try {
+          if (typeof fetchCurrentAuthUser === "function") {
+            authUser = await fetchCurrentAuthUser();
+          } else if (typeof getCurrentUser === "function") {
+            authUser = await getCurrentUser();
+          }
+        } catch (authErr) {
+          authUser = window.__currentUser || null;
+        }
+
+        if (authUser) {
+          const fullName = String(authUser.name || "Member").trim();
+          const firstName = fullName.split(/\s+/)[0] || "there";
+          const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName)}&background=6366f1&color=fff`;
+          const roleLabel = typeof formatRoleLabel === "function"
+            ? formatRoleLabel(authUser.role)
+            : (authUser.role || "Member");
+          const trust = typeof authUser.trustScore === "number" ? authUser.trustScore : 50;
+
+          this.currentUser = {
+            id: authUser.id,
+            name: fullName,
+            firstName,
+            handle: authUser.email ? `@${authUser.email.split("@")[0]}` : "",
+            role: roleLabel,
+            city: authUser.city || "",
+            avatar: authUser.avatar || fallbackAvatar,
+            verified: Boolean(authUser.isVerified),
+            trustScore: trust,
+            profileCompletion: authUser.city && authUser.bio ? 85 : 50
+          };
+          this.stats.trustScore = trust;
+        }
+
+        if (authUser && typeof getSavedPGs === "function") {
+          try {
+            const savedPGs = await getSavedPGs();
+            this.stats.savedListings = Array.isArray(savedPGs) ? savedPGs.length : 0;
+          } catch (e) {
+            this.stats.savedListings = 0;
+          }
+        } else {
+          this.stats.savedListings = 0;
+        }
+
+        if (authUser && typeof getJoinedTrips === "function") {
+          try {
+            const joinedTrips = await getJoinedTrips();
+            this.stats.tripsJoined = Array.isArray(joinedTrips) ? joinedTrips.length : 0;
+          } catch (e) {
+            this.stats.tripsJoined = 0;
+          }
+        } else {
+          this.stats.tripsJoined = 0;
+        }
+
+        // Load real recent chats for authenticated user
         if (typeof getChats === "function") {
-          const chats = await getChats();
-          this.recentChats = chats.slice(0, 3);
+          try {
+            const chats = await getChats();
+            this.recentChats = Array.isArray(chats) ? chats.slice(0, 3) : [];
+            this.unreadMessagesCount = this.recentChats.reduce((sum, c) => sum + (c.unread || 0), 0);
+          } catch (chatErr) {
+            this.recentChats = [];
+            this.unreadMessagesCount = 0;
+          }
         }
 
-        // Load Near You listings (Bengaluru focus)
-        if (typeof FEATURED_PGS !== "undefined" && FEATURED_PGS.length) {
-          this.nearYouStay = FEATURED_PGS.find(p => p.city === "Bengaluru") || FEATURED_PGS[0];
-        }
+        // Clear mock Near You recommendations for fresh accounts
+        this.nearYouStay = null;
+        this.nearYouTrip = null;
+        this.nearYouSpot = null;
 
-        if (typeof UPCOMING_TRIPS !== "undefined" && UPCOMING_TRIPS.length) {
-          this.nearYouTrip = UPCOMING_TRIPS[0];
-        }
-
-        if (typeof PLACES !== "undefined" && PLACES.length) {
-          this.nearYouSpot = PLACES.find(p => p.city === "Bengaluru" && p.category === "food") || PLACES[0];
-        }
-
-        // Load community highlights
-        if (typeof getCommunities === "function") {
-          const comms = await getCommunities();
-          this.communityHighlights = comms.slice(0, 3);
+        // Only display communities the user has actually joined
+        if (typeof getCommunities === "function" && authUser) {
+          try {
+            const comms = await getCommunities();
+            const joined = Array.isArray(comms)
+              ? comms.filter((c) =>
+                  Boolean(c.isJoined) ||
+                  (Array.isArray(c.members) && c.members.some((m) => m.id === authUser.id))
+                )
+              : [];
+            this.communityHighlights = joined.slice(0, 3);
+            this.stats.communitiesJoined = joined.length;
+          } catch (commErr) {
+            this.communityHighlights = [];
+            this.stats.communitiesJoined = 0;
+          }
+        } else {
+          this.communityHighlights = [];
+          this.stats.communitiesJoined = 0;
         }
       } catch (err) {
         console.error("Error loading dashboard data:", err);
+        this.dashboardError = "Failed to load dashboard data. Please try again.";
+      } finally {
+        this.isLoadingDashboard = false;
       }
     }
   };
@@ -207,15 +288,32 @@ function dashboardApp() {
  */
 function chatApp() {
   return {
+    currentUser: null,
+    socket: null,
+    socketConnected: false,
+    _hadConnectionError: false,
+    isSendingMessage: false,
+    isLoadingChats: true,
+    chatsError: "",
     chats: [],
-    activeChatId: "chat-01",
+    activeChatId: null,
     activeChat: null,
     searchQuery: "",
     activeFilter: "all", // 'all' | 'unread' | 'stay' | 'travel'
     messageInput: "",
     mobileView: "inbox", // 'inbox' | 'thread'
     isTypingReply: false,
+    typingByChat: {},
+    typingEmitThrottleAt: 0,
+    stopTypingTimer: null,
     showMaskedCallModal: false,
+    showNewChatModal: false,
+    userSearchQuery: "",
+    userSearchResults: [],
+    isSearchingUsers: false,
+    isCreatingChat: false,
+    creatingChatUserId: null,
+    userSearchTimer: null,
     inputShake: false,
 
     // Block & Mute, and Chat Themes state
@@ -264,16 +362,25 @@ function chatApp() {
     ],
 
     async init() {
+      // Hydrate authenticated user for sender ownership & participant display
+      try {
+        this.currentUser = window.__currentUser ||
+          (typeof fetchCurrentAuthUser === "function" ? await fetchCurrentAuthUser() : null);
+      } catch (err) {
+        this.currentUser = window.__currentUser || null;
+      }
+
       // Check URL search params for pre-selected chat
       const urlParams = new URLSearchParams(window.location.search);
       const preselectId = urlParams.get("id");
 
       await this.loadChats();
+      this.initSocket();
 
       if (preselectId && this.chats.some(c => c.id === preselectId)) {
-        this.selectChat(preselectId);
+        await this.selectChat(preselectId);
       } else if (this.chats.length > 0) {
-        this.selectChat(this.chats[0].id);
+        await this.selectChat(this.chats[0].id);
       }
 
       // Responsive screen size listener for mobile / desktop sync
@@ -291,23 +398,171 @@ function chatApp() {
       if (window.lucide) window.lucide.createIcons();
     },
 
-    async loadChats() {
-      try {
-        if (typeof getChats === "function") {
-          this.chats = await getChats();
-        } else if (typeof CHATS !== "undefined") {
-          this.chats = JSON.parse(JSON.stringify(CHATS));
-        }
+    initSocket() {
+      if (this.socket) return;
 
-        // Hydrate muted and blocked states from localStorage
-        const mutedList = JSON.parse(localStorage.getItem("jhoomrahi_muted_chats") || "[]");
-        const blockedList = JSON.parse(localStorage.getItem("jhoomrahi_blocked_chats") || "[]");
-        this.chats.forEach(c => {
-          c.isMuted = mutedList.includes(c.id);
-          c.isBlocked = blockedList.includes(c.id);
-        });
+      if (typeof io !== "function") {
+        if (typeof showToast === "function") {
+          showToast("Real-time chat client failed to load. Please ensure the backend is running.", "error");
+        }
+        return;
+      }
+
+      const socket = io("http://localhost:5000", { withCredentials: true });
+      this.socket = socket;
+
+      socket.on("connect", () => {
+        this.socketConnected = true;
+        if (this._hadConnectionError) {
+          this._hadConnectionError = false;
+          if (typeof showToast === "function") {
+            showToast("Connected to real-time chat!", "success");
+          }
+        }
+      });
+
+      socket.on("connect_error", (err) => {
+        this.socketConnected = false;
+        if (!this._hadConnectionError && typeof showToast === "function") {
+          const msg = err?.message
+            ? `Real-time chat connection failed: ${err.message}`
+            : "Failed to connect to real-time chat server.";
+          showToast(msg, "error");
+        }
+        this._hadConnectionError = true;
+      });
+
+      socket.on("disconnect", () => {
+        this.socketConnected = false;
+      });
+
+      socket.on("socket_error", (payload) => {
+        if (typeof showToast === "function") {
+          showToast(payload?.message || "Real-time socket error occurred.", "error");
+        }
+      });
+
+      socket.on("message_error", (payload) => {
+        if (typeof showToast === "function") {
+          showToast(payload?.message || "Failed to deliver message.", "error");
+        }
+      });
+
+      socket.on("receive_message", (message) => {
+        this.handleIncomingMessage(message);
+      });
+
+      socket.on("message_blocked", (payload) => {
+        this.handleMessageBlocked(payload);
+      });
+
+      socket.on("typing", (payload) => {
+        this.handleIncomingTyping(payload);
+      });
+    },
+
+    formatTimeLabel(dateInput) {
+      if (!dateInput) {
+        return new Date().toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+      }
+      const date = new Date(dateInput);
+      if (Number.isNaN(date.getTime())) return String(dateInput);
+      return date.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+    },
+
+    normalizeMessage(rawMsg) {
+      if (!rawMsg) return null;
+      const currentUserId = this.currentUser?.id;
+      const senderUserId = rawMsg.senderId || (typeof rawMsg.sender === "object" ? rawMsg.sender?.id : null);
+      const senderSide = (rawMsg.sender === "me" || rawMsg.sender === "them")
+        ? rawMsg.sender
+        : (currentUserId && senderUserId === currentUserId ? "me" : "them");
+
+      const normalizedType = String(rawMsg.type || "text").toLowerCase();
+      let matchedSticker = rawMsg.sticker || null;
+      if (normalizedType === "sticker" && !matchedSticker) {
+        matchedSticker = this.stickerList.find(s => s.text === rawMsg.text || s.name === rawMsg.text) || null;
+      }
+
+      let matchedGif = rawMsg.gif || null;
+      if (normalizedType === "gif" && !matchedGif) {
+        matchedGif = this.gifList.find(g => g.url === rawMsg.text || g.title === rawMsg.text) ||
+          (typeof rawMsg.text === "string" && rawMsg.text.startsWith("http")
+            ? { url: rawMsg.text, title: "GIF" }
+            : null);
+      }
+
+      return {
+        ...rawMsg,
+        id: rawMsg.id || ("msg-" + Date.now()),
+        sender: senderSide,
+        senderProfile: typeof rawMsg.sender === "object" ? rawMsg.sender : null,
+        type: normalizedType,
+        sticker: matchedSticker,
+        gif: matchedGif,
+        time: rawMsg.time || this.formatTimeLabel(rawMsg.createdAt),
+        status: String(rawMsg.status || "sent").toLowerCase(),
+        deletedForMe: Boolean(rawMsg.deletedForMe),
+        deletedForEveryone: Boolean(rawMsg.deletedForEveryone),
+        isEdited: Boolean(rawMsg.isEdited)
+      };
+    },
+
+    normalizeChat(rawChat) {
+      if (!rawChat) return null;
+      const currentUserId = this.currentUser?.id;
+      const participants = Array.isArray(rawChat.participants) ? rawChat.participants : [];
+      const otherParticipant = participants.find(p => p.id !== currentUserId) || participants[0] || null;
+
+      const displayName = (rawChat.isGroup && rawChat.name)
+        ? rawChat.name
+        : (rawChat.name || otherParticipant?.name || "JhoomRahi Member");
+
+      const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=6366f1&color=fff`;
+      const formattedRole = rawChat.role ||
+        (otherParticipant?.role && typeof formatRoleLabel === "function"
+          ? formatRoleLabel(otherParticipant.role)
+          : otherParticipant?.role) ||
+        rawChat.contextTag ||
+        "Verified Member";
+
+      const hasMessagesArray = Array.isArray(rawChat.messages);
+      const normalizedMessages = hasMessagesArray
+        ? rawChat.messages.map(m => this.normalizeMessage(m)).filter(Boolean)
+        : [];
+
+      return {
+        ...rawChat,
+        name: displayName,
+        avatar: rawChat.avatar || otherParticipant?.avatar || fallbackAvatar,
+        role: formattedRole,
+        verified: rawChat.verified !== undefined ? Boolean(rawChat.verified) : Boolean(otherParticipant?.isVerified),
+        online: rawChat.online !== undefined ? Boolean(rawChat.online) : false,
+        contextTag: rawChat.contextTag || (rawChat.isGroup ? "Group Squad" : "Direct Chat"),
+        lastMessage: rawChat.lastMessage || "No messages yet. Say hi!",
+        time: rawChat.time || this.formatTimeLabel(rawChat.updatedAt || rawChat.createdAt),
+        unread: typeof rawChat.unread === "number" ? rawChat.unread : 0,
+        messages: normalizedMessages,
+        messagesLoaded: hasMessagesArray,
+        isMuted: Boolean(rawChat.isMuted),
+        isBlocked: Boolean(rawChat.isBlocked)
+      };
+    },
+
+    async loadChats() {
+      this.isLoadingChats = true;
+      this.chatsError = "";
+      try {
+        const rawChats = typeof getChats === "function" ? await getChats() : [];
+        this.chats = (Array.isArray(rawChats) ? rawChats : [])
+          .map(c => this.normalizeChat(c))
+          .filter(Boolean);
       } catch (err) {
         console.error("Error loading chats:", err);
+        this.chats = [];
+        this.chatsError = "Failed to load conversations. Please try again.";
+      } finally {
+        this.isLoadingChats = false;
       }
     },
 
@@ -331,17 +586,6 @@ function chatApp() {
       if (!this.activeChat) return;
       this.activeChat.isMuted = !this.activeChat.isMuted;
       this.showChatDropdown = false;
-      
-      try {
-        const stored = JSON.parse(localStorage.getItem("jhoomrahi_muted_chats") || "[]");
-        let updated = stored;
-        if (this.activeChat.isMuted) {
-          if (!updated.includes(this.activeChat.id)) updated.push(this.activeChat.id);
-        } else {
-          updated = updated.filter(id => id !== this.activeChat.id);
-        }
-        localStorage.setItem("jhoomrahi_muted_chats", JSON.stringify(updated));
-      } catch (e) {}
 
       if (typeof showToast === "function") {
         showToast(this.activeChat.isMuted ? `🔕 Notifications muted for ${this.activeChat.name}` : `🔔 Notifications unmuted for ${this.activeChat.name}`, "info");
@@ -354,21 +598,21 @@ function chatApp() {
       this.activeChat.isBlocked = !this.activeChat.isBlocked;
       this.showChatDropdown = false;
 
-      try {
-        const stored = JSON.parse(localStorage.getItem("jhoomrahi_blocked_chats") || "[]");
-        let updated = stored;
-        if (this.activeChat.isBlocked) {
-          if (!updated.includes(this.activeChat.id)) updated.push(this.activeChat.id);
-        } else {
-          updated = updated.filter(id => id !== this.activeChat.id);
-        }
-        localStorage.setItem("jhoomrahi_blocked_chats", JSON.stringify(updated));
-      } catch (e) {}
-
       if (typeof showToast === "function") {
         showToast(this.activeChat.isBlocked ? `🚫 ${this.activeChat.name} has been blocked.` : `✓ ${this.activeChat.name} has been unblocked.`, "warning");
       }
       this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+    },
+
+    get unreadChatsCount() {
+      return (this.chats || []).filter(c => (c.unread || 0) > 0).length;
+    },
+
+    get typingIndicatorText() {
+      if (!this.activeChatId || !this.typingByChat[this.activeChatId]) return "";
+      const info = this.typingByChat[this.activeChatId];
+      const firstName = String(info?.userName || "User").trim().split(/\s+/)[0] || "User";
+      return `${firstName} is typing...`;
     },
 
     get filteredChats() {
@@ -396,7 +640,21 @@ function chatApp() {
       return list;
     },
 
-    selectChat(id) {
+    isChatCurrentlyOpen(chatId) {
+      if (!chatId || this.activeChatId !== chatId || !this.activeChat || this.activeChat.id !== chatId) {
+        return false;
+      }
+      if (window.innerWidth < 768 && this.mobileView !== "thread") {
+        return false;
+      }
+      return true;
+    },
+
+    async selectChat(id) {
+      if (this.activeChatId && this.activeChatId !== id) {
+        this.stopTypingEmit(this.activeChatId);
+      }
+
       this.activeChatId = id;
       const found = this.chats.find(c => c.id === id);
       if (found) {
@@ -405,6 +663,25 @@ function chatApp() {
       }
       this.mobileView = "thread";
       this.scrollToBottom();
+
+      // Load full persisted message history from backend if not yet loaded
+      if (found && !found.messagesLoaded && typeof getChatById === "function") {
+        try {
+          const fullChat = await getChatById(id);
+          if (fullChat && Array.isArray(fullChat.messages)) {
+            const loadedMsgs = fullChat.messages.map(m => this.normalizeMessage(m)).filter(Boolean);
+            const existingIds = new Set(loadedMsgs.map(m => m.id));
+            const liveOnlyMsgs = (found.messages || []).filter(m => !existingIds.has(m.id));
+            found.messages = [...loadedMsgs, ...liveOnlyMsgs];
+            found.messagesLoaded = true;
+            if (this.activeChatId === id) {
+              this.scrollToBottom();
+            }
+          }
+        } catch (err) {
+          console.error("Failed to fetch chat messages:", err);
+        }
+      }
 
       setTimeout(() => {
         if (window.lucide) window.lucide.createIcons();
@@ -487,7 +764,8 @@ function chatApp() {
           colors: ["#6366f1", "#a3e635", "#fb7185", "#f59e0b"]
         });
       }
-      const referralUrl = "https://jhoomrahi.com/join?ref=ROHAN100";
+      const code = (window.__currentUser?.name || "JHOOM").split(/\s+/)[0].toUpperCase() + "100";
+      const referralUrl = `https://jhoomrahi.com/join?ref=${encodeURIComponent(code)}`;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(referralUrl).catch(() => {});
       }
@@ -620,67 +898,73 @@ function chatApp() {
     },
 
     sendSticker(sticker) {
-      if (!this.activeChat) return;
-      const now = new Date();
-      const timeStr = now.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
-
-      const stickerMsg = {
-        id: "msg-" + Date.now(),
-        sender: "me",
-        type: "sticker",
-        sticker: sticker,
-        text: sticker.text,
-        time: timeStr,
-        status: "sent"
-      };
-
-      this.activeChat.messages.push(stickerMsg);
-      this.activeChat.lastMessage = `[Sticker: ${sticker.name}]`;
-      this.activeChat.time = "Just now";
+      if (!this.activeChat || !sticker) return;
       this.showMediaPicker = false;
-      this.saveChatsToStorage();
-      this.scrollToBottom();
-      this.simulateIncomingReply();
+      this.sendMessage(this.activeChat.id, sticker.text, "STICKER");
     },
 
     sendGif(gif) {
-      if (!this.activeChat) return;
-      const now = new Date();
-      const timeStr = now.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
-
-      const gifMsg = {
-        id: "msg-" + Date.now(),
-        sender: "me",
-        type: "gif",
-        gif: gif,
-        text: `[GIF: ${gif.title}]`,
-        time: timeStr,
-        status: "sent"
-      };
-
-      this.activeChat.messages.push(gifMsg);
-      this.activeChat.lastMessage = `[GIF: ${gif.title}]`;
-      this.activeChat.time = "Just now";
+      if (!this.activeChat || !gif) return;
       this.showMediaPicker = false;
-      this.saveChatsToStorage();
-      this.scrollToBottom();
-      this.simulateIncomingReply();
+      this.sendMessage(this.activeChat.id, gif.url, "GIF");
     },
 
     saveChatsToStorage() {
-      try {
-        if (typeof setStoredChats === "function") {
-          setStoredChats(this.chats);
-        } else {
-          localStorage.setItem("jhoomrahi_chats", JSON.stringify(this.chats));
-        }
-      } catch (err) {
-        // fallback
-      }
+      // Chat state is persisted via PostgreSQL + Socket.io
     },
 
     /**
-     * Sends message with strict PII blocking check
+     * Emits a real-time message over Socket.io with acknowledgment callback.
+     * @param {string} chatId
+     * @param {string} text
+     * @param {"TEXT"|"STICKER"|"GIF"|"IMAGE"} [type="TEXT"]
+     */
+    sendMessage(chatId = this.activeChat?.id, text = this.messageInput, type = "TEXT") {
+      const cleanText = typeof text === "string" ? text.trim() : "";
+      if (!chatId || !cleanText) return;
+
+      if (!this.socket || !this.socket.connected) {
+        if (typeof showToast === "function") {
+          showToast("Real-time chat is disconnected. Please wait or refresh.", "error");
+        }
+        return;
+      }
+
+      const normalizedType = String(type || "TEXT").toUpperCase();
+      this.isSendingMessage = true;
+
+      this.socket.emit("send_message", { chatId, text: cleanText, type: normalizedType }, (ack) => {
+        this.isSendingMessage = false;
+
+        if (ack && ack.success) {
+          if (normalizedType === "TEXT") {
+            this.messageInput = "";
+          }
+          this.stopTypingEmit(chatId);
+
+          if (ack.data && ack.data.message) {
+            this.handleIncomingMessage(ack.data.message);
+          }
+
+          if (typeof showToast === "function") {
+            showToast("Message sent", "success");
+          }
+          return;
+        }
+
+        // PII blocks also emit `message_blocked` which handles input clear, shake & red toast
+        if (ack && ack.blocked) {
+          return;
+        }
+
+        if (typeof showToast === "function") {
+          showToast(ack?.message || "Failed to send message. Please try again.", "error");
+        }
+      });
+    },
+
+    /**
+     * Handles form submission: edits existing message or dispatches via Socket.io `sendMessage`.
      */
     async handleSendMessage() {
       // If currently editing, route to saveEditMessage
@@ -699,93 +983,165 @@ function chatApp() {
       const text = this.messageInput ? this.messageInput.trim() : "";
       if (!text || !this.activeChat) return;
 
-      const now = new Date();
-      const timeStr = now.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+      this.sendMessage(this.activeChat.id, text, "TEXT");
+    },
 
-      // STRICT PII CHECK: If message contains a phone number
-      if (containsPhonePII(text)) {
-        // 1. Clear input immediately
-        this.messageInput = "";
+    async handleIncomingMessage(rawMsg) {
+      const normalizedMsg = this.normalizeMessage(rawMsg);
+      if (!normalizedMsg) return;
 
-        // 2. Shake the input box
+      const chatId = normalizedMsg.chatId || rawMsg?.chatId;
+      if (!chatId) return;
+
+      let targetChat = this.chats.find(c => c.id === chatId);
+
+      // If a new chat was started remotely and isn't in the sidebar yet, fetch it
+      if (!targetChat && typeof getChatById === "function") {
+        try {
+          const fetched = await getChatById(chatId);
+          if (fetched) {
+            targetChat = this.normalizeChat(fetched);
+            if (targetChat) {
+              this.chats.unshift(targetChat);
+            }
+          }
+        } catch (err) {
+          console.error("Failed to load newly created chat:", err);
+        }
+      }
+
+      if (!targetChat) return;
+      if (!Array.isArray(targetChat.messages)) {
+        targetChat.messages = [];
+      }
+
+      const alreadyExists = targetChat.messages.some(m => m.id === normalizedMsg.id);
+      if (!alreadyExists) {
+        targetChat.messages.push(normalizedMsg);
+      }
+
+      // Format sidebar preview text
+      let previewText = normalizedMsg.text;
+      if (normalizedMsg.type === "sticker") {
+        previewText = `[Sticker: ${normalizedMsg.sticker?.name || normalizedMsg.text}]`;
+      } else if (normalizedMsg.type === "gif") {
+        previewText = `[GIF: ${normalizedMsg.gif?.title || "Animation"}]`;
+      }
+
+      targetChat.lastMessage = previewText;
+      targetChat.time = normalizedMsg.time || "Just now";
+
+      // Move active/updated chat to top of sidebar
+      const idx = this.chats.findIndex(c => c.id === chatId);
+      if (idx > 0) {
+        this.chats.splice(idx, 1);
+        this.chats.unshift(targetChat);
+      }
+
+      // Clear typing indicator for this chat when peer sends a message
+      if (normalizedMsg.sender === "them" && this.typingByChat[chatId]) {
+        clearTimeout(this.typingByChat[chatId].timeoutId);
+        const updatedTyping = { ...this.typingByChat };
+        delete updatedTyping[chatId];
+        this.typingByChat = updatedTyping;
+      }
+
+      if (this.isChatCurrentlyOpen(chatId)) {
+        targetChat.unread = 0;
+        this.scrollToBottom();
+      } else if (!alreadyExists && normalizedMsg.sender !== "me") {
+        targetChat.unread = (targetChat.unread || 0) + 1;
+      }
+    },
+
+    handleMessageBlocked(payload) {
+      // 1. Clear input field immediately
+      this.messageInput = "";
+      this.stopTypingEmit(payload?.chatId || this.activeChatId);
+
+      // 2. Re-trigger shake animation on the input box
+      this.inputShake = false;
+      this.$nextTick(() => {
         this.inputShake = true;
         setTimeout(() => {
           this.inputShake = false;
         }, 500);
+      });
 
-        // 3. Show high-contrast Red Warning Toast
-        showRedWarningToast("⚠️ Number share not allowed! For safety and scam protection, phone numbers are masked. Please use Masked Call.");
+      // 3. Show high-contrast Red PII Warning Toast
+      showRedWarningToast(
+        payload?.message ||
+        "⚠️ Number share not allowed! For safety and scam protection, phone numbers are masked. Please use Masked Call."
+      );
+    },
 
-        // 4. DO NOT send message or append any bubble to chat history
+    handleTypingInput() {
+      if (!this.socket || !this.socket.connected || !this.activeChatId || this.activeChat?.isBlocked) {
         return;
       }
 
-      // Normal safe message
-      const myMessage = {
-        id: "msg-" + Date.now(),
-        sender: "me",
-        text: text,
-        time: timeStr,
-        status: "sent"
-      };
-
-      this.activeChat.messages.push(myMessage);
-      this.activeChat.lastMessage = text;
-      this.activeChat.time = "Just now";
-      this.messageInput = "";
-      this.saveChatsToStorage();
-
-      if (typeof sendChatMessage === "function") {
-        await sendChatMessage(this.activeChat.id, myMessage);
+      const chatId = this.activeChatId;
+      if (!this.messageInput || !this.messageInput.trim()) {
+        this.stopTypingEmit(chatId);
+        return;
       }
 
-      this.scrollToBottom();
+      const now = Date.now();
+      if (now - this.typingEmitThrottleAt >= 1200) {
+        this.typingEmitThrottleAt = now;
+        this.socket.emit("typing", { chatId, isTyping: true });
+      }
 
-      // Simulated realistic auto-reply from contact
-      this.simulateIncomingReply();
+      if (this.stopTypingTimer) {
+        clearTimeout(this.stopTypingTimer);
+      }
+      this.stopTypingTimer = setTimeout(() => {
+        this.stopTypingEmit(chatId);
+      }, 2000);
     },
 
-    simulateIncomingReply() {
-      if (this.isTypingReply) return;
-      this.isTypingReply = true;
+    stopTypingEmit(chatId = this.activeChatId) {
+      if (this.stopTypingTimer) {
+        clearTimeout(this.stopTypingTimer);
+        this.stopTypingTimer = null;
+      }
+      this.typingEmitThrottleAt = 0;
+      if (this.socket && this.socket.connected && chatId) {
+        this.socket.emit("stop_typing", { chatId });
+      }
+    },
 
-      const activeId = this.activeChat.id;
+    handleIncomingTyping(payload) {
+      const chatId = payload?.chatId;
+      const senderId = payload?.userId;
+      if (!chatId) return;
+      if (senderId && this.currentUser?.id && senderId === this.currentUser.id) return;
 
-      setTimeout(async () => {
-        this.isTypingReply = false;
-        if (!this.activeChat || this.activeChat.id !== activeId) return;
+      const existing = this.typingByChat[chatId];
+      if (existing && existing.timeoutId) {
+        clearTimeout(existing.timeoutId);
+      }
 
-        const replies = [
-          "Got it! That sounds completely fair.",
-          "Awesome, let's lock this in. Looking forward to it!",
-          "Great! I am free to discuss this further over Masked Call whenever convenient.",
-          "Perfect. I'll update the group and share the details right here.",
-          "Noted! Appreciate the quick response."
-        ];
-        const randomReply = replies[Math.floor(Math.random() * replies.length)];
+      if (payload?.isTyping === false) {
+        const updated = { ...this.typingByChat };
+        delete updated[chatId];
+        this.typingByChat = updated;
+        return;
+      }
 
-        const now = new Date();
-        const timeStr = now.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+      const timeoutId = setTimeout(() => {
+        const updated = { ...this.typingByChat };
+        delete updated[chatId];
+        this.typingByChat = updated;
+      }, 3000);
 
-        const incomingMsg = {
-          id: "msg-reply-" + Date.now(),
-          sender: "them",
-          text: randomReply,
-          time: timeStr,
-          status: "delivered"
-        };
-
-        this.activeChat.messages.push(incomingMsg);
-        this.activeChat.lastMessage = randomReply;
-        this.activeChat.time = "Just now";
-        this.saveChatsToStorage();
-
-        if (typeof sendChatMessage === "function") {
-          await sendChatMessage(this.activeChat.id, incomingMsg);
+      this.typingByChat = {
+        ...this.typingByChat,
+        [chatId]: {
+          userName: payload?.userName || "User",
+          timeoutId
         }
-
-        this.scrollToBottom();
-      }, 1600);
+      };
     },
 
     triggerMaskedCall() {
@@ -796,6 +1152,86 @@ function chatApp() {
 
     closeMaskedCallModal() {
       this.showMaskedCallModal = false;
+    },
+
+    async openNewChatModal() {
+      this.showNewChatModal = true;
+      this.userSearchQuery = "";
+      this.$nextTick(() => {
+        const input = document.getElementById("new-chat-user-search");
+        if (input) input.focus();
+        if (window.lucide) window.lucide.createIcons();
+      });
+      await this.fetchUserSearchResults();
+    },
+
+    closeNewChatModal() {
+      this.showNewChatModal = false;
+      this.userSearchQuery = "";
+      if (this.userSearchTimer) {
+        clearTimeout(this.userSearchTimer);
+        this.userSearchTimer = null;
+      }
+    },
+
+    onUserSearchInput() {
+      if (this.userSearchTimer) {
+        clearTimeout(this.userSearchTimer);
+      }
+      this.userSearchTimer = setTimeout(() => {
+        this.fetchUserSearchResults();
+      }, 250);
+    },
+
+    async fetchUserSearchResults() {
+      this.isSearchingUsers = true;
+      try {
+        if (typeof searchUsers === "function") {
+          const users = await searchUsers(this.userSearchQuery || "");
+          this.userSearchResults = Array.isArray(users) ? users : [];
+        } else {
+          this.userSearchResults = [];
+        }
+      } catch (err) {
+        console.error("Error searching users:", err);
+        this.userSearchResults = [];
+      } finally {
+        this.isSearchingUsers = false;
+        this.$nextTick(() => {
+          if (window.lucide) window.lucide.createIcons();
+        });
+      }
+    },
+
+    async startChatWithUser(user) {
+      if (!user || !user.id || this.isCreatingChat) return;
+      if (typeof createChat !== "function") return;
+
+      this.isCreatingChat = true;
+      this.creatingChatUserId = user.id;
+
+      try {
+        const createdChat = await createChat({ participantId: user.id });
+        if (!createdChat || !createdChat.id) {
+          throw new Error("Invalid chat response from server.");
+        }
+
+        this.closeNewChatModal();
+        await this.loadChats();
+        await this.selectChat(createdChat.id);
+
+        if (typeof showToast === "function") {
+          showToast(`Chat with ${user.name} is ready!`, "success");
+        }
+      } catch (err) {
+        console.error("Failed to start new chat:", err);
+        if (typeof showToast === "function") {
+          showToast(err?.message || "Could not start conversation.", "error");
+        }
+      } finally {
+        this.isCreatingChat = false;
+        this.creatingChatUserId = null;
+      }
     }
   };
 }
@@ -816,65 +1252,213 @@ function chatApp() {
 function communityApp() {
   return {
     communities: [],
-    activeCommunityId: "comm-mnit",
+    activeCommunityId: null,
     activeCommunity: null,
     activeTab: "all", // 'all' | 'joined' | 'campus' | 'city'
     searchQuery: "",
+    isLoadingCommunities: true,
+    communitiesError: "",
     newPostContent: "",
     newPostTag: "#Update",
+    newPostImage: null,
     isSubmittingPost: false,
+    showCreateCommunityModal: false,
+    isCreatingCommunity: false,
+    newComm: {
+      name: "",
+      category: "Campus Tribe",
+      city: "Bengaluru",
+      description: ""
+    },
     connectionStatuses: {},
 
     async init() {
-      await this.loadCommunities();
-      if (this.communities.length > 0) {
-        this.selectCommunity(this.communities[0].id);
+      if (typeof fetchCurrentAuthUser === "function") {
+        try {
+          await fetchCurrentAuthUser();
+        } catch (e) {}
       }
-      this.syncConnectionStatuses();
+      await this.loadCommunities();
+      await this.syncConnectionStatuses();
       if (window.lucide) window.lucide.createIcons();
     },
 
-    syncConnectionStatuses() {
-      if (typeof getConnectionsData === "function") {
-        const data = getConnectionsData();
-        const map = {};
-        if (data.connections) {
-          data.connections.forEach(c => { map[c.name] = 'connected'; });
+    formatRelativeTime(isoStr) {
+      if (!isoStr) return "Just now";
+      const date = new Date(isoStr);
+      if (Number.isNaN(date.getTime())) return "Just now";
+      const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+      if (diffSec < 60) return "Just now";
+      const mins = Math.floor(diffSec / 60);
+      if (mins < 60) return `${mins}m ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}h ago`;
+      const days = Math.floor(hrs / 24);
+      if (days < 7) return `${days}d ago`;
+      return date.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    },
+
+    normalizeCommunityPost(rawPost) {
+      if (!rawPost) return null;
+      const authorObj = rawPost.author || {};
+      const authorName = authorObj.name || "JhoomRahi Member";
+      const authorAvatar = authorObj.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(authorName)}&background=6366f1&color=fff`;
+      const authorRole = authorObj.role
+        ? (typeof formatRoleLabel === "function" ? formatRoleLabel(authorObj.role) : authorObj.role)
+        : "Member";
+
+      return {
+        id: rawPost.id,
+        content: rawPost.content || "",
+        image: rawPost.image || null,
+        tags: Array.isArray(rawPost.tags) ? rawPost.tags : [],
+        likes: typeof rawPost.likesCount === "number" ? rawPost.likesCount : (rawPost.likes || 0),
+        isLiked: Boolean(rawPost.isLiked),
+        commentsCount: rawPost.commentsCount || 0,
+        timeAgo: rawPost.timeAgo || this.formatRelativeTime(rawPost.createdAt),
+        author: {
+          id: authorObj.id || rawPost.authorId || null,
+          name: authorName,
+          role: authorRole,
+          avatar: authorAvatar,
+          verified: Boolean(authorObj.isVerified || authorObj.verified)
         }
-        if (data.sentRequests) {
-          data.sentRequests.forEach(s => { map[s.name] = 'pending'; });
+      };
+    },
+
+    normalizeCommunity(rawComm) {
+      if (!rawComm) return null;
+      const currentUserId = window.__currentUser?.id || null;
+      const count = typeof rawComm.membersCount === "number"
+        ? rawComm.membersCount
+        : (typeof rawComm.members === "number" ? rawComm.members : (Array.isArray(rawComm.members) ? rawComm.members.length : 0));
+
+      const isJoined = rawComm.isJoined !== undefined
+        ? Boolean(rawComm.isJoined)
+        : Boolean(currentUserId && Array.isArray(rawComm.members) && rawComm.members.some((m) => m.id === currentUserId));
+
+      const membersDisplay = count >= 1000
+        ? `${(count / 1000).toFixed(1)}k members`
+        : `${count} member${count === 1 ? "" : "s"}`;
+
+      const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(rawComm.name || "Community")}&background=6366f1&color=fff`;
+      const posts = Array.isArray(rawComm.posts)
+        ? rawComm.posts.map((p) => this.normalizeCommunityPost(p)).filter(Boolean)
+        : [];
+
+      return {
+        ...rawComm,
+        membersCount: count,
+        membersDisplay,
+        isJoined,
+        avatar: rawComm.avatar || fallbackAvatar,
+        coverImg: rawComm.coverImg || "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800",
+        description: rawComm.description || `${rawComm.category || "Community"} in ${rawComm.city || "India"}`,
+        posts
+      };
+    },
+
+    messagingAuthorKey: null,
+
+    async messageAuthor(author) {
+      if (typeof requireLogin === "function" && !requireLogin("chat")) {
+        return;
+      }
+      if (!author) {
+        window.location.href = "chat.html";
+        return;
+      }
+
+      const key = author.id || author.name || "user";
+      if (this.messagingAuthorKey === key) return;
+      this.messagingAuthorKey = key;
+
+      try {
+        let targetUserId = author.id || null;
+
+        if (!targetUserId && author.name && typeof searchUsers === "function") {
+          const matches = await searchUsers(author.name);
+          const exact = (matches || []).find(
+            (u) => u.name && u.name.toLowerCase() === author.name.toLowerCase()
+          );
+          targetUserId = exact?.id || matches?.[0]?.id || null;
         }
-        this.connectionStatuses = map;
+
+        if (targetUserId && typeof createChat === "function") {
+          const chat = await createChat({ participantId: targetUserId });
+          if (chat && chat.id) {
+            window.location.href = `chat.html?id=${encodeURIComponent(chat.id)}`;
+            return;
+          }
+        }
+
+        if (typeof showToast === "function") {
+          showToast(`Opening messages to chat with ${author.name || "member"}...`, "info");
+        }
+        window.location.href = "chat.html";
+      } catch (err) {
+        console.error("Failed to start chat with author:", err);
+        if (typeof showToast === "function") {
+          showToast(err?.message || "Unable to open chat right now.", "error");
+        }
+      } finally {
+        this.messagingAuthorKey = null;
       }
     },
 
-    connectWith(author) {
-      if (typeof requireLogin === "function" && !requireLogin('connect')) {
+    async syncConnectionStatuses() {
+      const authUser = window.__currentUser;
+      if (!authUser || typeof getConnections !== "function") {
+        this.connectionStatuses = {};
+        return;
+      }
+      try {
+        const rows = await getConnections();
+        const map = {};
+        (Array.isArray(rows) ? rows : []).forEach((row) => {
+          const isSender = row.senderId === authUser.id;
+          const peer = isSender ? row.receiver : row.sender;
+          if (!peer) return;
+          const state = row.status === "ACCEPTED" ? "connected" : (row.status === "PENDING" ? "pending" : null);
+          if (state) {
+            if (peer.name) map[peer.name] = state;
+            if (peer.id) map[peer.id] = state;
+          }
+        });
+        this.connectionStatuses = map;
+      } catch (e) {
+        this.connectionStatuses = {};
+      }
+    },
+
+    async connectWith(author) {
+      if (typeof requireLogin === "function" && !requireLogin("connect")) {
         return;
       }
       if (!author || !author.name) return;
-      if (this.connectionStatuses[author.name] === 'pending' || this.connectionStatuses[author.name] === 'connected') {
+      if (this.connectionStatuses[author.name] === "pending" || this.connectionStatuses[author.name] === "connected") {
+        return;
+      }
+      if (!author.id || typeof sendConnectionRequest !== "function") {
+        if (typeof showToast === "function") {
+          showToast("Cannot send connection request to this user.", "warning");
+        }
         return;
       }
 
-      this.connectionStatuses[author.name] = 'pending';
+      try {
+        await sendConnectionRequest(author.id);
+        this.connectionStatuses = {
+          ...this.connectionStatuses,
+          [author.name]: "pending",
+          [author.id]: "pending"
+        };
 
-      if (typeof getConnectionsData === "function" && typeof saveConnectionsData === "function") {
-        const data = getConnectionsData();
-        if (!data.sentRequests) data.sentRequests = [];
-        data.sentRequests.push({
-          id: "sent-" + Date.now(),
-          name: author.name,
-          role: author.role || "Community Member",
-          avatar: author.avatar || "https://ui-avatars.com/api/?name=" + encodeURIComponent(author.name) + "&background=6366f1&color=fff",
-          timeAgo: "Just now",
-          status: "pending"
-        });
-        saveConnectionsData(data);
-      }
-
-      if (typeof showToast === "function") {
-        showToast(`Connection request sent to ${author.name}!`, "success");
+        if (typeof showToast === "function") {
+          showToast(`Connection request sent to ${author.name}!`, "success");
+        }
+      } catch (err) {
+        console.error("Connection request failed:", err);
       }
 
       this.$nextTick(() => {
@@ -883,14 +1467,31 @@ function communityApp() {
     },
 
     async loadCommunities() {
+      this.isLoadingCommunities = true;
+      this.communitiesError = "";
       try {
-        if (typeof getCommunities === "function") {
-          this.communities = await getCommunities();
-        } else if (typeof COMMUNITIES !== "undefined") {
-          this.communities = JSON.parse(JSON.stringify(COMMUNITIES));
+        const raw = typeof getCommunities === "function" ? await getCommunities({ limit: 50 }) : [];
+        this.communities = (Array.isArray(raw) ? raw : [])
+          .map((c) => this.normalizeCommunity(c))
+          .filter(Boolean);
+
+        if (this.communities.length > 0) {
+          const stillExists = this.activeCommunityId && this.communities.some((c) => c.id === this.activeCommunityId);
+          this.selectCommunity(stillExists ? this.activeCommunityId : this.communities[0].id);
+        } else {
+          this.activeCommunityId = null;
+          this.activeCommunity = null;
         }
       } catch (err) {
         console.error("Error loading communities:", err);
+        this.communities = [];
+        this.activeCommunity = null;
+        this.communitiesError = "Failed to load communities. Please try again.";
+      } finally {
+        this.isLoadingCommunities = false;
+        this.$nextTick(() => {
+          if (window.lucide) window.lucide.createIcons();
+        });
       }
     },
 
@@ -917,35 +1518,115 @@ function communityApp() {
       return list;
     },
 
-    selectCommunity(id) {
+    async selectCommunity(id) {
       this.activeCommunityId = id;
       this.activeCommunity = this.communities.find(c => c.id === id) || null;
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      setTimeout(() => {
+      if (typeof getCommunityById === "function" && id) {
+        try {
+          const fresh = await getCommunityById(id);
+          if (fresh) {
+            const normalized = this.normalizeCommunity(fresh);
+            const idx = this.communities.findIndex(c => c.id === id);
+            if (idx > -1) this.communities[idx] = normalized;
+            if (this.activeCommunityId === id) {
+              this.activeCommunity = normalized;
+            }
+          }
+        } catch (e) {}
+      }
+      this.$nextTick(() => {
         if (window.lucide) window.lucide.createIcons();
-      }, 50);
+      });
+    },
+
+    async createNewCommunity() {
+      if (typeof requireAuth === "function" && !requireAuth()) return;
+      const name = (this.newComm.name || "").trim();
+      const city = (this.newComm.city || "").trim();
+      if (name.length < 3 || city.length < 2) {
+        if (typeof showToast === "function") showToast("Please provide community name (3+ chars) and city.", "warning");
+        return;
+      }
+
+      this.isCreatingCommunity = true;
+      try {
+        const payload = {
+          name,
+          category: this.newComm.category || "Campus Tribe",
+          city
+        };
+        if (this.newComm.description && this.newComm.description.trim()) {
+          payload.description = this.newComm.description.trim();
+        }
+        const createdRaw = await createCommunity(payload);
+        if (!createdRaw || !createdRaw.id) {
+          throw new Error("Server did not return a valid community ID.");
+        }
+        const normalized = this.normalizeCommunity({ ...createdRaw, isJoined: true });
+        this.communities.unshift(normalized);
+        this.showCreateCommunityModal = false;
+        this.newComm = { name: "", category: "Campus Tribe", city: "Bengaluru", description: "" };
+        await this.selectCommunity(normalized.id);
+        if (typeof showToast === "function") {
+          showToast(`Community "${normalized.name}" created!`, "success");
+        }
+      } catch (err) {
+        console.error("Failed to create community:", err);
+      } finally {
+        this.isCreatingCommunity = false;
+      }
     },
 
     async toggleMembership(comm) {
       if (typeof requireAuth === "function" && !requireAuth()) {
         return;
       }
-      if (!comm) return;
-      comm.isJoined = !comm.isJoined;
-      comm.members = comm.isJoined ? comm.members + 1 : Math.max(0, comm.members - 1);
-      comm.membersDisplay = `${(comm.members / 1000).toFixed(1)}k members`;
+      if (!comm || typeof toggleCommunityJoin !== "function") return;
+      const wasJoined = Boolean(comm.isJoined);
 
-      if (typeof toggleCommunityJoin === "function") {
-        await toggleCommunityJoin(comm.id);
-      }
+      try {
+        const updatedRaw = await toggleCommunityJoin(comm.id, wasJoined);
+        comm.isJoined = !wasJoined;
+        const nextCount = typeof updatedRaw?.membersCount === "number"
+          ? updatedRaw.membersCount
+          : (comm.isJoined ? comm.membersCount + 1 : Math.max(0, comm.membersCount - 1));
+        comm.membersCount = nextCount;
+        comm.membersDisplay = nextCount >= 1000
+          ? `${(nextCount / 1000).toFixed(1)}k members`
+          : `${nextCount} member${nextCount === 1 ? "" : "s"}`;
 
-      if (typeof showToast === "function") {
-        if (comm.isJoined) {
-          showToast(`Welcome! You joined ${comm.name} 🎉`, "success");
-        } else {
-          showToast(`You left ${comm.name}`, "info");
+        if (typeof showToast === "function") {
+          if (comm.isJoined) {
+            showToast(`Welcome! You joined ${comm.name} 🎉`, "success");
+          } else {
+            showToast(`You left ${comm.name}`, "info");
+          }
         }
+      } catch (err) {
+        console.error("Failed to toggle community membership:", err);
       }
+    },
+
+    async handlePostImageSelect(event) {
+      const file = event?.target?.files?.[0];
+      if (!file) return;
+      try {
+        if (typeof readImageFileAsBase64 === "function") {
+          this.newPostImage = await readImageFileAsBase64(file);
+        }
+      } catch (err) {
+        if (typeof showToast === "function") {
+          showToast(err?.message || "Failed to load selected image.", "error");
+        }
+        event.target.value = "";
+        this.newPostImage = null;
+      }
+    },
+
+    clearPostImage() {
+      this.newPostImage = null;
+      const fileInput = document.getElementById("community-post-image-input");
+      if (fileInput) fileInput.value = "";
     },
 
     async submitPost() {
@@ -955,60 +1636,72 @@ function communityApp() {
       const content = this.newPostContent ? this.newPostContent.trim() : "";
       if (!content || !this.activeCommunity) return;
 
-      this.isSubmittingPost = true;
-
-      // PII check in community posts
       if (containsPhonePII(content)) {
-        this.isSubmittingPost = false;
         showRedWarningToast("⚠️ Phone numbers cannot be posted publicly in community feeds. Use masked in-app chat!");
         return;
       }
 
-      const newPost = {
-        id: "post-" + Date.now(),
-        author: {
-          name: "Rohan Deshmukh",
-          role: "SDE-1 @ Swiggy",
-          avatar: "https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff",
-          verified: true
-        },
-        timeAgo: "Just now",
-        content: content,
-        likes: 1,
-        isLiked: true,
-        commentsCount: 0,
-        tags: [this.newPostTag || "#Community"]
+      this.isSubmittingPost = true;
+
+      const payload = {
+        content,
+        tags: [this.newPostTag || "#Update"]
       };
-
-      if (!this.activeCommunity.posts) {
-        this.activeCommunity.posts = [];
-      }
-      this.activeCommunity.posts.unshift(newPost);
-
-      if (typeof createCommunityPost === "function") {
-        await createCommunityPost(this.activeCommunity.id, newPost);
+      if (this.newPostImage) {
+        payload.image = this.newPostImage;
       }
 
-      this.newPostContent = "";
-      this.isSubmittingPost = false;
+      try {
+        const createdRaw = await createCommunityPost(this.activeCommunity.id, payload);
+        const createdPost = this.normalizeCommunityPost(createdRaw);
 
-      if (typeof confetti === "function") {
-        confetti({
-          particleCount: 50,
-          spread: 60,
-          origin: { y: 0.7 }
+        if (!this.activeCommunity.posts) {
+          this.activeCommunity.posts = [];
+        }
+        if (createdPost) {
+          this.activeCommunity.posts.unshift(createdPost);
+        }
+
+        this.newPostContent = "";
+        this.clearPostImage();
+
+        if (typeof confetti === "function") {
+          confetti({
+            particleCount: 50,
+            spread: 60,
+            origin: { y: 0.7 }
+          });
+        }
+
+        if (typeof showToast === "function") {
+          showToast("Post shared with community feed!", "success");
+        }
+      } catch (err) {
+        console.error("Failed to publish community post:", err);
+      } finally {
+        this.isSubmittingPost = false;
+        this.$nextTick(() => {
+          if (window.lucide) window.lucide.createIcons();
         });
-      }
-
-      if (typeof showToast === "function") {
-        showToast("Post shared with community feed!", "success");
       }
     },
 
-    togglePostLike(post) {
-      if (!post) return;
+    async togglePostLike(post) {
+      if (!post || !this.activeCommunity) return;
+      if (typeof requireAuth === "function" && !requireAuth()) return;
+
+      const nextAction = post.isLiked ? "unlike" : "like";
       post.isLiked = !post.isLiked;
       post.likes = post.isLiked ? post.likes + 1 : Math.max(0, post.likes - 1);
+
+      if (typeof toggleCommunityPostLike === "function") {
+        try {
+          const updated = await toggleCommunityPostLike(this.activeCommunity.id, post.id, nextAction);
+          if (updated && typeof updated.likesCount === "number") {
+            post.likes = updated.likesCount;
+          }
+        } catch (e) {}
+      }
     }
   };
 }

@@ -22,35 +22,60 @@ const DiscoverState = {
   sortBy: "rank", // "rank" | "rating" | "popular" | "recent"
   places: [],
   userVotes: {},
+  pendingVotes: {},
   activeDetailPlace: null
 };
 
+const DISCOVER_VOTES_STORAGE_KEY = "jhoomrahi_discover_votes";
+
 /**
- * Initializes and synchronizes user votes from localStorage
+ * Initializes user votes from localStorage (with in-memory fallback)
  */
 function initStoredVotes() {
+  if (!DiscoverState.userVotes || typeof DiscoverState.userVotes !== "object") {
+    DiscoverState.userVotes = {};
+  }
   try {
-    const stored = localStorage.getItem("jhoomrahi_user_votes");
-    if (stored) {
-      DiscoverState.userVotes = JSON.parse(stored);
-    } else {
-      DiscoverState.userVotes = {};
+    const raw = localStorage.getItem(DISCOVER_VOTES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        DiscoverState.userVotes = { ...parsed, ...DiscoverState.userVotes };
+      }
     }
   } catch (e) {
-    console.warn("Could not load user votes from localStorage", e);
-    DiscoverState.userVotes = {};
+    // Ignore storage access issues
   }
 }
 
 /**
- * Saves user votes to localStorage
+ * Persists guest vote state to localStorage
  */
 function saveStoredVotes() {
   try {
-    localStorage.setItem("jhoomrahi_user_votes", JSON.stringify(DiscoverState.userVotes));
+    localStorage.setItem(
+      DISCOVER_VOTES_STORAGE_KEY,
+      JSON.stringify(DiscoverState.userVotes || {})
+    );
   } catch (e) {
-    console.warn("Could not save user votes to localStorage", e);
+    // Ignore storage access issues
   }
+}
+
+/**
+ * Syncs authoritative server userVote (for logged-in users) or session vote (for guests)
+ * onto a normalized Place object.
+ * @param {Object} place
+ */
+function syncPlaceUserVote(place) {
+  if (!place) return place;
+  if (place.userVote === "up" || place.userVote === "down") {
+    DiscoverState.userVotes[place.id] = place.userVote;
+    saveStoredVotes();
+  } else {
+    place.userVote = DiscoverState.userVotes[place.id] || null;
+  }
+  return place;
 }
 
 /**
@@ -159,19 +184,19 @@ function renderScoreRing(score, size = 64, stroke = 5.5) {
 }
 
 /**
- * Handles Live Upvote / Downvote tap interactions
+ * Handles Live Upvote / Downvote tap interactions with optimistic UI + backend persistence
  * @param {string} placeId - Target place ID
  * @param {"up" | "down"} voteType - "up" or "down"
  * @param {Event} [event] - Click event
  */
-function handlePlaceVote(placeId, voteType, event) {
+async function handlePlaceVote(placeId, voteType, event) {
   if (event) {
     event.stopPropagation();
     event.preventDefault();
   }
 
   initStoredVotes();
-  const currentVote = DiscoverState.userVotes[placeId] || null;
+  if (DiscoverState.pendingVotes[placeId]) return;
 
   // Find place in memory
   let place = DiscoverState.places.find(p => p.id === placeId);
@@ -180,18 +205,21 @@ function handlePlaceVote(placeId, voteType, event) {
   }
   if (!place) return;
 
-  // Toggle or switch vote
+  const currentVote = place.userVote || DiscoverState.userVotes[placeId] || null;
+  const prevSnapshot = {
+    upvotes: place.upvotes || 0,
+    downvotes: place.downvotes || 0,
+    userVote: currentVote,
+    score: place.score,
+  };
+
+  // Optimistic toggle or switch vote for instant UI feedback
   if (currentVote === voteType) {
-    // Undo vote
     delete DiscoverState.userVotes[placeId];
     if (voteType === "up") place.upvotes = Math.max(0, (place.upvotes || 1) - 1);
     if (voteType === "down") place.downvotes = Math.max(0, (place.downvotes || 1) - 1);
     place.userVote = null;
-    if (typeof showToast === "function") {
-      showToast("Vote removed", "info");
-    }
   } else {
-    // Switch or cast new vote
     if (currentVote === "up") place.upvotes = Math.max(0, (place.upvotes || 1) - 1);
     if (currentVote === "down") place.downvotes = Math.max(0, (place.downvotes || 1) - 1);
 
@@ -199,16 +227,10 @@ function handlePlaceVote(placeId, voteType, event) {
       place.upvotes = (place.upvotes || 0) + 1;
       DiscoverState.userVotes[placeId] = "up";
       place.userVote = "up";
-      if (typeof showToast === "function") {
-        showToast("Upvoted! Score recalculated live 👍", "success");
-      }
     } else {
       place.downvotes = (place.downvotes || 0) + 1;
       DiscoverState.userVotes[placeId] = "down";
       place.userVote = "down";
-      if (typeof showToast === "function") {
-        showToast("Downvoted! Score updated 👎", "warning");
-      }
     }
   }
 
@@ -223,16 +245,67 @@ function handlePlaceVote(placeId, voteType, event) {
     }, 280);
   }
 
-  // Recalculate score and refresh UI components
+  // Recalculate score and refresh UI immediately
   place.score = calculatePlaceScore(place);
-
-  // If on detail page, update detail components
   if (document.getElementById("discover-detail-container")) {
     updateDetailViewRatings(place);
   }
-
-  // If on list page, update card ratings or re-render
   updateCardRatingDisplay(place, voteType);
+
+  DiscoverState.pendingVotes[placeId] = true;
+  try {
+    const result = await votePlace(placeId, voteType, currentVote);
+    if (result && result.place) {
+      place.upvotes = result.place.upvotes;
+      place.downvotes = result.place.downvotes;
+      place.userVote = result.userVote;
+    } else if (result) {
+      place.userVote = result.userVote;
+    }
+
+    if (place.userVote) {
+      DiscoverState.userVotes[placeId] = place.userVote;
+    } else {
+      delete DiscoverState.userVotes[placeId];
+    }
+    saveStoredVotes();
+
+    place.score = calculatePlaceScore(place);
+    if (document.getElementById("discover-detail-container")) {
+      updateDetailViewRatings(place);
+    }
+    updateCardRatingDisplay(place, null);
+
+    if (typeof showToast === "function") {
+      if (place.userVote === "up") {
+        showToast("Upvoted! Score recalculated live 👍", "success");
+      } else if (place.userVote === "down") {
+        showToast("Downvoted! Score updated 👎", "warning");
+      } else {
+        showToast("Vote removed", "info");
+      }
+    }
+  } catch (err) {
+    console.error("Failed to persist vote", err);
+    // Roll back optimistic state
+    place.upvotes = prevSnapshot.upvotes;
+    place.downvotes = prevSnapshot.downvotes;
+    place.userVote = prevSnapshot.userVote;
+    place.score = prevSnapshot.score;
+    if (prevSnapshot.userVote) {
+      DiscoverState.userVotes[placeId] = prevSnapshot.userVote;
+    } else {
+      delete DiscoverState.userVotes[placeId];
+    }
+    saveStoredVotes();
+
+    if (document.getElementById("discover-detail-container")) {
+      updateDetailViewRatings(place);
+    }
+    updateCardRatingDisplay(place, null);
+  } finally {
+    delete DiscoverState.pendingVotes[placeId];
+  }
 }
 
 /**
@@ -364,11 +437,13 @@ async function loadAndRenderRankedPlaces() {
     let places = await getPlaces(DiscoverState.activeCategory, DiscoverState.activeCity, {
       priceLevel: DiscoverState.activePrice,
       tag: DiscoverState.activeTag,
-      search: DiscoverState.searchQuery
+      search: DiscoverState.searchQuery,
+      sortBy: DiscoverState.sortBy
     });
 
-    // Compute composite ranking score for each place
+    // Sync userVote state & compute composite ranking score for each place
     places.forEach(p => {
+      syncPlaceUserVote(p);
       p.score = calculatePlaceScore(p);
     });
 
@@ -387,12 +462,19 @@ async function loadAndRenderRankedPlaces() {
     renderRankedCards(places);
   } catch (err) {
     console.error("Failed to load ranked places", err);
+    const countEl = document.getElementById("discover-results-count");
+    if (countEl) countEl.textContent = "Unable to load places";
     container.innerHTML = `
-      <div class="col-span-full text-center py-12">
-        <p class="text-rose-500 font-semibold">Unable to load places right now.</p>
-        <button onclick="loadAndRenderRankedPlaces()" class="btn btn-primary mt-4 text-xs">Try Again</button>
+      <div class="col-span-full card p-10 text-center space-y-3 border border-rose-200 dark:border-rose-900/50">
+        <div class="w-12 h-12 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-500 flex items-center justify-center">
+          <i data-lucide="wifi-off" class="w-6 h-6"></i>
+        </div>
+        <h3 class="font-heading font-bold text-lg text-slate-900 dark:text-white">Unable to load places right now</h3>
+        <p class="text-xs text-slate-500 max-w-md mx-auto">Please check that the server is running and try again.</p>
+        <button type="button" onclick="loadAndRenderRankedPlaces()" class="btn btn-primary mt-2 text-xs py-2 px-4 rounded-xl">Try Again</button>
       </div>
     `;
+    if (typeof lucide !== "undefined" && lucide.createIcons) lucide.createIcons();
   }
 }
 
@@ -702,6 +784,14 @@ async function loadAndRenderCityHighlights() {
   const placesCountEl = document.getElementById("count-places");
   const funCountEl = document.getElementById("count-fun");
 
+  if (container) {
+    container.innerHTML = `
+      <div class="card p-5 animate-pulse h-64 bg-slate-100 dark:bg-slate-800/50"></div>
+      <div class="card p-5 animate-pulse h-64 bg-slate-100 dark:bg-slate-800/50"></div>
+      <div class="card p-5 animate-pulse h-64 bg-slate-100 dark:bg-slate-800/50"></div>
+    `;
+  }
+
   try {
     const allCityPlaces = await getPlaces("all", DiscoverState.activeCity);
 
@@ -717,9 +807,26 @@ async function loadAndRenderCityHighlights() {
     if (!container) return;
 
     // Pick Top Ranked across all categories for Spotlight
-    allCityPlaces.forEach(p => { p.score = calculatePlaceScore(p); });
+    allCityPlaces.forEach(p => {
+      syncPlaceUserVote(p);
+      p.score = calculatePlaceScore(p);
+    });
     allCityPlaces.sort((a, b) => b.score - a.score);
     const topPicks = allCityPlaces.slice(0, 6);
+
+    if (topPicks.length === 0) {
+      container.innerHTML = `
+        <div class="col-span-full card p-10 text-center space-y-3">
+          <div class="w-12 h-12 mx-auto rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-500 flex items-center justify-center">
+            <i data-lucide="map-pin-off" class="w-6 h-6"></i>
+          </div>
+          <h4 class="font-heading font-bold text-lg text-slate-900 dark:text-white">No spots listed for ${DiscoverState.activeCity} yet</h4>
+          <p class="text-xs text-slate-500">Switch back to All India to explore all ranked student spots.</p>
+        </div>
+      `;
+      if (typeof lucide !== "undefined" && lucide.createIcons) lucide.createIcons();
+      return;
+    }
 
     let html = "";
     topPicks.forEach((place, index) => {
@@ -780,6 +887,18 @@ async function loadAndRenderCityHighlights() {
     if (typeof lucide !== "undefined" && lucide.createIcons) lucide.createIcons();
   } catch (err) {
     console.error("Error loading city highlights", err);
+    if (foodCountEl) foodCountEl.textContent = "—";
+    if (placesCountEl) placesCountEl.textContent = "—";
+    if (funCountEl) funCountEl.textContent = "—";
+    if (container) {
+      container.innerHTML = `
+        <div class="col-span-full card p-8 text-center border border-rose-200 dark:border-rose-900/50">
+          <p class="font-heading font-bold text-base text-slate-900 dark:text-white">Failed to load city highlights. Please try again.</p>
+          <p class="text-xs text-slate-500 mt-1 mb-4">Discover spots API is not available right now.</p>
+          <button type="button" onclick="loadAndRenderCityHighlights()" class="btn btn-primary text-xs py-2 px-4 rounded-xl">Try Again</button>
+        </div>
+      `;
+    }
   }
 }
 
@@ -796,11 +915,7 @@ async function initDiscoverDetail() {
   if (!container) return;
 
   const urlParams = new URLSearchParams(window.location.search);
-  let placeId = urlParams.get("id");
-
-  if (!placeId && typeof PLACES !== "undefined" && PLACES.length > 0) {
-    placeId = PLACES[0].id;
-  }
+  const placeId = urlParams.get("id");
 
   if (!placeId) {
     container.innerHTML = `
@@ -813,6 +928,22 @@ async function initDiscoverDetail() {
   }
 
   try {
+    container.innerHTML = `
+      <div class="space-y-6">
+        <div class="card p-8 skeleton h-44"></div>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div class="lg:col-span-8 space-y-6">
+            <div class="card skeleton h-80"></div>
+            <div class="card skeleton h-48"></div>
+          </div>
+          <div class="lg:col-span-4 space-y-6">
+            <div class="card skeleton h-52"></div>
+            <div class="card skeleton h-64"></div>
+          </div>
+        </div>
+      </div>
+    `;
+
     const place = await getPlaceById(placeId);
     if (!place) {
       container.innerHTML = `
@@ -827,12 +958,25 @@ async function initDiscoverDetail() {
       return;
     }
 
+    syncPlaceUserVote(place);
     place.score = calculatePlaceScore(place);
     DiscoverState.activeDetailPlace = place;
 
     renderPlaceDetailView(place);
   } catch (err) {
     console.error("Failed to load place detail", err);
+    container.innerHTML = `
+      <div class="card p-12 text-center space-y-4 max-w-md mx-auto border border-rose-200 dark:border-rose-900/50">
+        <i data-lucide="wifi-off" class="w-12 h-12 text-rose-500 mx-auto"></i>
+        <h2 class="font-heading font-bold text-xl text-slate-900 dark:text-white">Unable to Load Spot</h2>
+        <p class="text-slate-500 text-sm">Could not reach the Discover service right now. Please try again.</p>
+        <div class="flex items-center justify-center gap-3">
+          <button type="button" onclick="initDiscoverDetail()" class="btn btn-primary text-xs py-2 px-4 rounded-xl">Try Again</button>
+          <a href="city.html" class="btn btn-ghost text-xs py-2 px-4 rounded-xl">Back to City Guide</a>
+        </div>
+      </div>
+    `;
+    if (typeof lucide !== "undefined" && lucide.createIcons) lucide.createIcons();
   }
 }
 

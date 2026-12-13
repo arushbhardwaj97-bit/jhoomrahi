@@ -63,7 +63,7 @@
   <!-- Lucide Icons CDN -->
   <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
 </head>
-<body class="bg-white dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased selection:bg-indigo-500 selection:text-white overflow-x-clip w-full max-w-full" x-data="dashboardApp()">
+<body class="min-h-screen flex flex-col bg-white dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased selection:bg-indigo-500 selection:text-white overflow-x-clip w-full max-w-full" x-data="dashboardApp()">
 
   <!-- ========================================================================= -->
   <!-- MOBILE SLIDE-OUT DRAWER                                                   -->
@@ -88,14 +88,14 @@
       </div>
 
       <!-- User Profile Header in Drawer -->
-      <div class="p-4 mx-4 mt-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-center gap-3">
-        <img src="https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff" alt="Rohan Deshmukh" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff';" loading="lazy">
+      <div class="p-4 mx-4 mt-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-center gap-3" data-drawer-user-header>
+        <img :src="currentUser.avatar" :alt="currentUser.name" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy">
         <div class="min-w-0 flex-1">
           <p class="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
-            <span>Rohan Deshmukh</span>
-            <i data-lucide="check-circle" class="w-3.5 h-3.5 text-indigo-500 shrink-0"></i>
+            <span x-text="currentUser.name">Member</span>
+            <i x-show="currentUser.verified" data-lucide="check-circle" class="w-3.5 h-3.5 text-indigo-500 shrink-0"></i>
           </p>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">SDE-1 @ Swiggy • Bengaluru</p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" x-text="[currentUser.role, currentUser.city].filter(Boolean).join(' • ')">Member</p>
         </div>
       </div>
 
@@ -140,11 +140,11 @@
       <div class="flex items-center justify-between gap-2 px-1">
         <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold">
           <span>🔥</span>
-          <span x-text="streakDays + '-Day Streak'">3-Day Streak</span>
+          <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
         </div>
         <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold">
           <span>🪙</span>
-          <span x-text="coinBalance + ' Coins'">120 Coins</span>
+          <span x-text="coinBalance + ' Coins'">0 Coins</span>
         </div>
       </div>
       
@@ -178,7 +178,7 @@
         class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold"
         aria-label="Coins">
         <span>🪙</span>
-        <span x-text="coinBalance">120</span>
+        <span x-text="coinBalance">0</span>
       </button>
       <button type="button" data-theme-toggle class="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer" aria-label="Toggle theme">
         <i data-lucide="moon" class="w-4 h-4 hidden dark:block"></i>
@@ -256,7 +256,7 @@
           title="Daily Streak — Click to see streak perks"
           aria-label="View Daily Streak Perks">
           <span class="animate-pulse">🔥</span>
-          <span x-text="streakDays + '-Day Streak'">3-Day Streak</span>
+          <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
         </button>
 
         <!-- Coins / Rewards Balance Badge -->
@@ -267,7 +267,7 @@
           title="Your JhoomCoins balance"
           aria-label="View JhoomCoins Balance">
           <span>🪙</span>
-          <span x-text="coinBalance + ' Coins'">120 Coins</span>
+          <span x-text="coinBalance + ' Coins'">0 Coins</span>
         </button>
 
         <!-- Theme Toggle -->
@@ -279,13 +279,13 @@
         <!-- User Profile Pill -->
         <div data-nav-auth-slot>
           <a href="profile.html" class="flex items-center gap-2.5 p-1.5 pr-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-400 dark:hover:border-indigo-500 transition-colors shadow-sm shrink-0" aria-label="User Profile">
-            <img src="https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff" alt="Rohan Deshmukh" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff';" loading="lazy">
+            <img :src="currentUser.avatar" :alt="currentUser.name" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy">
             <div class="text-left text-xs leading-tight">
               <p class="font-bold text-slate-900 dark:text-white flex items-center gap-1">
-                <span>Rohan D.</span>
-                <i data-lucide="check-circle" class="w-3 h-3 text-indigo-500"></i>
+                <span x-text="currentUser.firstName">Member</span>
+                <i x-show="currentUser.verified" data-lucide="check-circle" class="w-3 h-3 text-indigo-500"></i>
               </p>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">Bengaluru</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400" x-text="currentUser.city || currentUser.role">Member</p>
             </div>
           </a>
         </div>
@@ -308,7 +308,7 @@
   <!-- ========================================================================= -->
   <!-- 2. HERO GREETING & METRICS SUMMARY                                        -->
   <!-- ========================================================================= -->
-  <main class="max-w-7xl w-full max-w-full mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-8 sm:space-y-10 overflow-hidden">
+  <main class="flex-1 max-w-7xl w-full max-w-full mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-8 sm:space-y-10 overflow-hidden">
     
     <!-- Welcome Banner Card -->
     <div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-50/95 via-purple-50/80 to-white dark:from-slate-900 dark:via-indigo-950/80 dark:to-slate-900 text-slate-900 dark:text-white p-5 sm:p-10 shadow-xl shadow-indigo-100/50 dark:shadow-none border border-indigo-100/80 dark:border-indigo-900/60 w-full max-w-full">
@@ -321,21 +321,28 @@
           <div class="flex flex-wrap items-center gap-2 mb-3">
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-100/80 dark:bg-white/10 backdrop-blur-md border border-indigo-200 dark:border-white/15 text-indigo-700 dark:text-lime-300 text-xs font-semibold">
               <span class="w-2 h-2 rounded-full bg-indigo-600 dark:bg-lime-400 animate-pulse"></span>
-              <span>Bengaluru Chapter • Active Member</span>
+              <span x-text="(currentUser.city ? currentUser.city + ' Chapter • ' : '') + currentUser.role">Active Member</span>
             </div>
             <!-- Mobile Visible Streak & Coins Badges -->
             <button @click="showStreakToast()" type="button" class="inline-flex md:hidden items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-400/30 text-xs font-bold active:scale-95 transition-transform cursor-pointer">
-              🔥 3-Day Streak
+              <span>🔥</span>
+              <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
             </button>
             <button @click="showCoinsToast()" type="button" class="inline-flex md:hidden items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-400/30 text-xs font-bold active:scale-95 transition-transform cursor-pointer">
-              🪙 120 Coins
+              <span>🪙</span>
+              <span x-text="coinBalance + ' Coins'">0 Coins</span>
             </button>
           </div>
           <h1 class="font-heading font-extrabold text-2xl sm:text-4xl text-slate-900 dark:text-white tracking-tight leading-tight">
-            <span x-text="greeting">Good evening</span>, Rohan! 👋
+            <span x-text="greeting">Good evening</span>, <span x-text="currentUser.firstName || 'there'">there</span>! 👋
           </h1>
           <p class="text-slate-600 dark:text-indigo-200 text-xs sm:text-base mt-2 max-w-xl font-medium">
-            You have <strong class="text-indigo-700 dark:text-white font-bold">2 unread roommate messages</strong> and 1 upcoming trip squad discussion for the weekend.
+            <template x-if="unreadMessagesCount > 0">
+              <span>You have <strong class="text-indigo-700 dark:text-white font-bold" x-text="unreadMessagesCount + ' unread message' + (unreadMessagesCount > 1 ? 's' : '')"></strong> waiting in your inbox.</span>
+            </template>
+            <template x-if="unreadMessagesCount === 0">
+              <span>Welcome to your JhoomRahi hub. Explore verified PGs, travel squads, and local spots below.</span>
+            </template>
           </p>
         </div>
 
@@ -344,7 +351,7 @@
           <a href="chat.html" class="btn btn-primary text-xs sm:text-sm py-2 px-3.5 sm:px-4 shadow-md shadow-indigo-500/25 flex items-center gap-2 shrink-0">
             <i data-lucide="message-circle" class="w-4 h-4"></i>
             <span>Open In-App Chat</span>
-            <span class="px-1.5 py-0.5 rounded-full bg-white text-indigo-700 text-xs font-bold">2</span>
+            <span x-show="unreadMessagesCount > 0" class="px-1.5 py-0.5 rounded-full bg-white text-indigo-700 text-xs font-bold" x-text="unreadMessagesCount">0</span>
           </a>
           <a href="community.html" class="btn btn-ghost bg-white/80 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-xs sm:text-sm py-2 px-3.5 sm:px-4 flex items-center gap-2 shrink-0">
             <i data-lucide="users" class="w-4 h-4 text-indigo-600 dark:text-lime-400"></i>
@@ -356,20 +363,20 @@
       <!-- Quick Metrics Strip with high-contrast text and bold numbers -->
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-8 pt-6 border-t border-indigo-100 dark:border-white/10">
         <div class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 backdrop-blur-xs">
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Active Inquiries</p>
-          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5">3 <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">verified</span></p>
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Saved PGs</p>
+          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5"><span x-text="stats.savedListings">0</span> <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">saved</span></p>
         </div>
         <div class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 backdrop-blur-xs">
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Trips Joined</p>
-          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5">2 <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">squads</span></p>
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Joined Trips</p>
+          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5"><span x-text="stats.tripsJoined">0</span> <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">squads</span></p>
         </div>
         <div class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 backdrop-blur-xs">
           <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Communities</p>
-          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5">3 <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">joined</span></p>
+          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5"><span x-text="stats.communitiesJoined">0</span> <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">joined</span></p>
         </div>
         <div class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 backdrop-blur-xs">
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Safety Score</p>
-          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-emerald-600 dark:text-lime-400 mt-1.5">98% <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">trusted</span></p>
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Trust Score</p>
+          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-emerald-600 dark:text-lime-400 mt-1.5"><span x-text="stats.trustScore">50</span> <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800" x-text="currentUser.verified ? 'verified' : 'starter'">starter</span></p>
         </div>
       </div>
     </div>
@@ -471,7 +478,7 @@
 
 
     <!-- ========================================================================= -->
-    <!-- 4. "NEAR YOU IN BENGALURU" SECTION                                       -->
+    <!-- 4. "NEAR YOU" SECTION                                                     -->
     <!-- ========================================================================= -->
     <div>
       <div class="flex items-center justify-between mb-6">
@@ -480,110 +487,29 @@
             <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
             <span>Hyperlocal Recommendations</span>
           </div>
-          <h2 class="font-heading font-bold text-2xl text-slate-900 dark:text-white">Near You in Bengaluru</h2>
+          <h2 class="font-heading font-bold text-2xl text-slate-900 dark:text-white" x-text="currentUser.city ? 'Near You in ' + currentUser.city : 'Near You'">Near You</h2>
         </div>
         <a href="stay/browse.html" class="text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1">
-          <span>View all nearby</span>
+          <span>Browse listings</span>
           <i data-lucide="arrow-right" class="w-4 h-4"></i>
         </a>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        
-        <!-- Near You: Flatmate Listing -->
-        <div class="card overflow-hidden">
-          <div class="h-44 w-full relative">
-            <img src="https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600" alt="HSR Layout Flat" class="w-full h-full object-cover" loading="lazy" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600';">
-            <div class="absolute top-3 left-3">
-              <span class="badge verified">Physically Verified</span>
-            </div>
-            <div class="absolute bottom-3 right-3 px-2.5 py-1 rounded-xl bg-slate-900/80 backdrop-blur-md text-white text-xs font-bold">
-              ₹12,500/mo
-            </div>
+      <template x-if="!nearYouStay && !nearYouTrip && !nearYouSpot">
+        <div class="card p-8 sm:p-10 text-center border-dashed border-slate-300 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 space-y-3">
+          <div class="w-12 h-12 mx-auto rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+            <i data-lucide="compass" class="w-6 h-6"></i>
           </div>
-          <div class="p-5">
-            <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mb-1">
-              <i data-lucide="map-pin" class="w-3.5 h-3.5 text-indigo-500"></i>
-              <span>HSR Layout Sector 2</span>
-            </div>
-            <h4 class="font-bold text-base text-slate-900 dark:text-white line-clamp-1">Sunny 2BHK Room with Balcony</h4>
-            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
-              Looking for a tech flatmate. High-speed fiber, 24/7 power backup, cook already setup.
-            </p>
-            <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <img src="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=200" alt="Aarav" class="w-6 h-6 rounded-full object-cover" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Aarav&background=6366f1&color=fff';">
-                <span class="text-xs font-medium text-slate-700 dark:text-slate-300">Aarav Sharma</span>
-              </div>
-              <a href="chat.html?id=chat-01" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1">
-                <span>Chat Now</span>
-                <i data-lucide="chevron-right" class="w-3 h-3"></i>
-              </a>
-            </div>
+          <h3 class="font-heading font-bold text-base sm:text-lg text-slate-900 dark:text-white">No nearby recommendations yet</h3>
+          <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+            Browse verified PGs, roommate matches, or upcoming travel squads to personalize your local feed.
+          </p>
+          <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <a href="stay/browse.html" class="btn btn-primary text-xs px-4 py-2 rounded-xl">Browse PGs &amp; Flats</a>
+            <a href="travel/calendar.html" class="btn btn-ghost text-xs px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700">Explore Travel Squads</a>
           </div>
         </div>
-
-        <!-- Near You: Weekend Trip Squad -->
-        <div class="card overflow-hidden">
-          <div class="h-44 w-full relative">
-            <img src="https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600" alt="Coorg Trip" class="w-full h-full object-cover" loading="lazy" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600';">
-            <div class="absolute top-3 left-3">
-              <span class="badge bg-lime-100 text-lime-800 dark:bg-lime-900/60 dark:text-lime-300">3 slots left</span>
-            </div>
-            <div class="absolute bottom-3 right-3 px-2.5 py-1 rounded-xl bg-slate-900/80 backdrop-blur-md text-white text-xs font-bold">
-              ₹3,800/person
-            </div>
-          </div>
-          <div class="p-5">
-            <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mb-1">
-              <i data-lucide="calendar" class="w-3.5 h-3.5 text-lime-500"></i>
-              <span>This Saturday • 2 Days</span>
-            </div>
-            <h4 class="font-bold text-base text-slate-900 dark:text-white line-clamp-1">Coorg Coffee Estate & Waterfalls Drive</h4>
-            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
-              Self-drive carpool from Silk Board. Homestay, bonfire barbecue, and plantation walk.
-            </p>
-            <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <span class="text-xs font-medium text-slate-700 dark:text-slate-300">Organized by Kabir M.</span>
-              <a href="travel/calendar.html" class="text-xs font-semibold text-lime-600 dark:text-lime-400 hover:underline flex items-center gap-1">
-                <span>Join Squad</span>
-                <i data-lucide="chevron-right" class="w-3 h-3"></i>
-              </a>
-            </div>
-          </div>
-        </div>
-
-        <!-- Near You: Student Spot -->
-        <div class="card overflow-hidden">
-          <div class="h-44 w-full relative">
-            <img src="https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=600" alt="Third Wave" class="w-full h-full object-cover" loading="lazy" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=600';">
-            <div class="absolute top-3 left-3">
-              <span class="badge bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">Student Favorite</span>
-            </div>
-            <div class="absolute bottom-3 right-3 px-2.5 py-1 rounded-xl bg-slate-900/80 backdrop-blur-md text-white text-xs font-bold">
-              ₹150 - ₹400
-            </div>
-          </div>
-          <div class="p-5">
-            <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mb-1">
-              <i data-lucide="clock" class="w-3.5 h-3.5 text-rose-500"></i>
-              <span>Open till 1:00 AM</span>
-            </div>
-            <h4 class="font-bold text-base text-slate-900 dark:text-white line-clamp-1">Third Wave Coffee • 4th Block Koramangala</h4>
-            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
-              Solid Wi-Fi, quiet corners with charging points, and unmatched iced pour-overs.
-            </p>
-            <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <span class="text-xs font-medium text-slate-700 dark:text-slate-300">97% Student Score</span>
-              <a href="discover/city.html" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1">
-                <span>View Guide</span>
-                <i data-lucide="chevron-right" class="w-3 h-3"></i>
-              </a>
-            </div>
-          </div>
-        </div>
-
-      </div>
+      </template>
     </div>
 
 
@@ -592,12 +518,12 @@
     <!-- ========================================================================= -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
       
-      <!-- Left Column (2/3): In-App Active Chats -->
+      <!-- Left Column (2/3): Recent Activity / In-App Active Chats -->
       <div class="lg:col-span-2 space-y-4">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
-            <h2 class="font-heading font-bold text-xl text-slate-900 dark:text-white">Recent In-App Chats</h2>
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+            <h2 class="font-heading font-bold text-xl text-slate-900 dark:text-white">Recent Activity</h2>
+            <span x-show="recentChats.length > 0" class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
           </div>
           <a href="chat.html" class="text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
             Go to Inbox →
@@ -606,6 +532,18 @@
 
         <div class="card p-2 sm:p-4 divide-y divide-slate-100 dark:divide-slate-800">
           
+          <template x-if="recentChats.length === 0">
+            <div class="p-8 text-center space-y-2.5">
+              <div class="w-12 h-12 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center">
+                <i data-lucide="activity" class="w-5 h-5"></i>
+              </div>
+              <p class="font-heading font-bold text-sm text-slate-900 dark:text-white">No recent activity yet</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                Your recent chats, PG inquiries, and travel squad updates will appear here once you get started.
+              </p>
+            </div>
+          </template>
+
           <template x-for="chat in recentChats" :key="chat.id">
             <a :href="'chat.html?id=' + chat.id" class="flex items-center justify-between p-3 sm:p-4 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors group">
               <div class="flex items-center gap-3.5 min-w-0">
@@ -642,6 +580,16 @@
         </div>
 
         <div class="card p-4 space-y-4">
+          <template x-if="communityHighlights.length === 0">
+            <div class="py-6 text-center space-y-2">
+              <p class="text-sm font-semibold text-slate-800 dark:text-slate-200">No communities joined yet</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Join campus tribes or city chapters to connect with peers.</p>
+              <a href="community.html" class="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline pt-1">
+                <span>Discover Communities</span>
+                <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+              </a>
+            </div>
+          </template>
           <template x-for="comm in communityHighlights" :key="comm.id">
             <a href="community.html" class="flex items-start gap-3 p-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
               <img :src="comm.avatar" :alt="comm.name" class="w-10 h-10 rounded-xl object-cover flex-shrink-0" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Community&background=6366f1&color=fff';">
@@ -666,13 +614,12 @@
   <!-- ========================================================================= -->
   <!-- 6. FOOTER (Minimal One-Line Copyright)                                    -->
   <!-- ========================================================================= -->
-  <footer class="mt-20 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6">
-      <p>© <span id="current-year">2026</span> JhoomRahi Inc. Built for Indian Students & Young Professionals.</p>
-    </div>
+  <footer class="mt-auto py-4 text-center text-[11px] text-slate-400 dark:text-slate-500">
+    © <span id="current-year">2026</span> JhoomRahi
   </footer>
 
   <!-- Scripts -->
+  <script src="http://localhost:5000/socket.io/socket.io.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/api.js"></script>
   <script src="assets/js/animations.js"></script>

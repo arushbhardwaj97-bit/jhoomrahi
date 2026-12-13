@@ -45,15 +45,208 @@ function initDarkMode() {
 /* 2. AUTHENTICATION STATE, ROUTE GUARDS & ACTION INTERCEPTORS               */
 /* ========================================================================= */
 
+let _cachedAuthUser = null;
+let _authStateResolved = false;
+let _authFetchPromise = null;
+let _authUnreachableError = null;
+let _authToastShown = false;
+
 /**
- * Checks whether the current user is authenticated.
- * Guest mode is active unless `jhoomrahi_isLoggedIn` is explicitly 'true'.
+ * Converts an uploaded image File into a compressed Base64 data URL.
+ * Resizes images wider than maxDimension so payloads stay compact and fast.
+ *
+ * @async
+ * @function readImageFileAsBase64
+ * @param {File} file - Selected image file
+ * @param {number} [maxDimension=1080] - Maximum width or height in px
+ * @param {number} [quality=0.8] - JPEG compression quality (0-1)
+ * @returns {Promise<string>} Base64 data URI
+ */
+function readImageFileAsBase64(file, maxDimension = 1080, quality = 0.8) {
+  return new Promise((resolve, reject) => {
+    if (!file) {
+      reject(new Error("No file provided."));
+      return;
+    }
+    if (!file.type || !file.type.startsWith("image/")) {
+      reject(new Error("Please select a valid image file (PNG, JPG, WEBP)."));
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      reject(new Error("Image must be smaller than 10MB."));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Failed to read selected image file."));
+    reader.onload = () => {
+      const rawDataUrl = reader.result;
+      // Keep small PNG/GIF/WebP files intact if already under 250KB
+      if (file.size <= 250 * 1024) {
+        resolve(rawDataUrl);
+        return;
+      }
+
+      const img = new Image();
+      img.onerror = () => resolve(rawDataUrl);
+      img.onload = () => {
+        try {
+          let { width, height } = img;
+          if (width > maxDimension || height > maxDimension) {
+            if (width >= height) {
+              height = Math.round((height * maxDimension) / width);
+              width = maxDimension;
+            } else {
+              width = Math.round((width * maxDimension) / height);
+              height = maxDimension;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(rawDataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL("image/jpeg", quality);
+          resolve(compressed || rawDataUrl);
+        } catch (err) {
+          resolve(rawDataUrl);
+        }
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+window.readImageFileAsBase64 = readImageFileAsBase64;
+
+/**
+ * Escapes HTML special characters for safe template insertion.
+ *
+ * @function escapeHtml
+ * @param {string} str
+ * @returns {string}
+ */
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Formats a full name into a compact navbar display label (e.g. "Aarav S.").
+ *
+ * @function formatShortName
+ * @param {string} fullName
+ * @returns {string}
+ */
+function formatShortName(fullName) {
+  const parts = String(fullName || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "Member";
+  if (parts.length === 1) return parts[0];
+  return `${parts[0]} ${parts[1].charAt(0).toUpperCase()}.`;
+}
+
+/**
+ * Converts backend UserRole enum into a human-readable label.
+ *
+ * @function formatRoleLabel
+ * @param {string} role
+ * @returns {string}
+ */
+function formatRoleLabel(role) {
+  switch (String(role || "").toUpperCase()) {
+    case "STUDENT":
+      return "Student";
+    case "PROFESSIONAL":
+      return "Professional";
+    case "OWNER":
+      return "Property Owner";
+    case "ADMIN":
+      return "Admin";
+    default:
+      return "Member";
+  }
+}
+
+/**
+ * Fetches and caches the current authenticated user via `getCurrentUser()` from api.js.
+ * Deduplicates concurrent calls during initial page load.
+ * Only clears auth state on explicit 401 Unauthorized; preserves state and notifies
+ * on network or 5xx errors without redirecting to login.
+ *
+ * @async
+ * @function fetchCurrentAuthUser
+ * @param {boolean} [forceRefresh=false] - Bypass cached state and re-query /auth/me
+ * @returns {Promise<Object|null>}
+ */
+async function fetchCurrentAuthUser(forceRefresh = false) {
+  if (!forceRefresh && _authStateResolved) {
+    return _cachedAuthUser;
+  }
+  if (!forceRefresh && _authFetchPromise) {
+    return _authFetchPromise;
+  }
+  if (forceRefresh) {
+    _authToastShown = false;
+  }
+  if (typeof getCurrentUser !== "function") {
+    _cachedAuthUser = null;
+    _authUnreachableError = null;
+    _authStateResolved = true;
+    return null;
+  }
+
+  _authFetchPromise = getCurrentUser()
+    .then((user) => {
+      _cachedAuthUser = user || null;
+      _authUnreachableError = null;
+      _authStateResolved = true;
+      window.__currentUser = _cachedAuthUser;
+      return _cachedAuthUser;
+    })
+    .catch((err) => {
+      if (err && err.status === 401) {
+        _cachedAuthUser = null;
+        _authUnreachableError = null;
+        _authStateResolved = true;
+        window.__currentUser = null;
+        return null;
+      }
+
+      // Network error (e.g. ERR_CONNECTION_REFUSED, timeout) or 5xx:
+      // Do NOT clear auth state or redirect to login.
+      _authUnreachableError = err || new Error("Server unreachable");
+      _authStateResolved = true;
+      if (!_authToastShown && typeof showToast === "function") {
+        _authToastShown = true;
+        showToast("Server is unreachable. Please check your connection.", "error");
+      }
+      return _cachedAuthUser;
+    })
+    .finally(() => {
+      _authFetchPromise = null;
+    });
+
+  return _authFetchPromise;
+}
+window.fetchCurrentAuthUser = fetchCurrentAuthUser;
+window.formatRoleLabel = formatRoleLabel;
+
+/**
+ * Checks whether the current user is authenticated based on the verified backend session.
  *
  * @function isLoggedIn
  * @returns {boolean} True if logged in, false in guest mode
  */
 function isLoggedIn() {
-  return localStorage.getItem("jhoomrahi_isLoggedIn") === "true";
+  return Boolean(_cachedAuthUser);
 }
 window.isLoggedIn = isLoggedIn;
 window.isAuthenticated = isLoggedIn;
@@ -98,6 +291,25 @@ function getDashboardUrl() {
 window.getDashboardUrl = getDashboardUrl;
 
 /**
+ * Redirects an unauthenticated user to login.html with a warning toast.
+ *
+ * @function redirectUnauthenticatedToLogin
+ * @returns {void}
+ */
+function redirectUnauthenticatedToLogin() {
+  if (typeof showToast === "function") {
+    showToast("Please log in to continue", "warning");
+  }
+  try {
+    sessionStorage.setItem("auth_redirect_toast", "Please log in to continue");
+  } catch (e) {}
+  const target = getLoginUrl();
+  setTimeout(() => {
+    window.location.href = target;
+  }, 400);
+}
+
+/**
  * Guard function for restricted user actions.
  * If user is authenticated, executes callback (if provided) and returns true.
  * If user is a guest, shows toast notification: "Please log in to continue",
@@ -108,17 +320,31 @@ window.getDashboardUrl = getDashboardUrl;
  * @returns {boolean} True if logged in, false if guest (triggers redirect)
  */
 function requireLogin(actionOrCallback) {
+  if (!_authStateResolved) {
+    fetchCurrentAuthUser().then((user) => {
+      if (!user) {
+        if (_authUnreachableError) {
+          if (typeof showToast === "function") {
+            showToast("Server is unreachable. Please check your connection.", "error");
+          }
+          return;
+        }
+        redirectUnauthenticatedToLogin();
+      } else if (typeof actionOrCallback === "function") {
+        actionOrCallback();
+      }
+    });
+    return false;
+  }
+
   if (!isLoggedIn()) {
-    if (typeof showToast === "function") {
-      showToast("Please log in to continue", "warning");
+    if (_authUnreachableError) {
+      if (typeof showToast === "function") {
+        showToast("Server is unreachable. Please check your connection.", "error");
+      }
+      return false;
     }
-    try {
-      sessionStorage.setItem("auth_redirect_toast", "Please log in to continue");
-    } catch (e) {}
-    const target = getLoginUrl();
-    setTimeout(() => {
-      window.location.href = target;
-    }, 400);
+    redirectUnauthenticatedToLogin();
     return false;
   }
   if (typeof actionOrCallback === "function") {
@@ -130,16 +356,18 @@ window.requireLogin = requireLogin;
 window.requireAuth = requireLogin;
 
 /**
- * Enforces route protection on restricted views.
- * Guest users attempting to access `dashboard.html`, `chat.html`, or `profile.html`
- * (as well as `post.html` creator routes) are immediately redirected to `login.html`.
+ * Enforces route protection on restricted views using `getCurrentUser()` from api.js.
+ * Guest users attempting to access `dashboard.html`, `profile.html`, `chat.html`,
+ * or `post.html` creator routes are redirected to `login.html` when `getCurrentUser()`
+ * returns null.
  * Public browsing routes (index.html, stay/browse.html, travel/calendar.html, discover/*, community.html)
  * are accessible without logging in.
  *
+ * @async
  * @function protectPage
- * @returns {boolean} True if route permitted, false if redirecting
+ * @returns {Promise<boolean>} True if route permitted, false if redirecting
  */
-function protectPage() {
+async function protectPage() {
   const path = window.location.pathname.toLowerCase().replace(/\\/g, "/");
   const isProtectedPage = 
     path.includes("dashboard.html") || 
@@ -151,7 +379,9 @@ function protectPage() {
     path.endsWith("/chat") ||
     path.endsWith("/post");
 
-  if (isProtectedPage && !isLoggedIn()) {
+  const user = await fetchCurrentAuthUser();
+
+  if (isProtectedPage && !user && !_authUnreachableError) {
     try {
       sessionStorage.setItem("auth_redirect_toast", "Please log in to continue");
     } catch (e) {}
@@ -164,22 +394,41 @@ function protectPage() {
 window.protectPage = protectPage;
 window.initAuth = protectPage;
 
-// Execute immediate route guard on script load to prevent flash of protected content
+// Execute immediate route guard on script load
 protectPage();
 
 /**
- * Logs the current user out by clearing session/local auth state,
- * displaying a friendly toast alert, and using `window.location.replace('login.html')`
- * so the user cannot use the browser "Back" button to return to the protected page.
+ * Logs the current user out via `logoutUser()` from api.js to clear HttpOnly cookies
+ * on the backend, clears local session state, displays a toast alert, and redirects
+ * to `login.html` using `window.location.replace`.
  *
+ * @async
  * @function logout
- * @returns {void}
+ * @returns {Promise<void>}
  */
-function logout() {
-  localStorage.setItem("jhoomrahi_isLoggedIn", "false");
-  localStorage.setItem("isLoggedIn", "false");
+async function logout() {
+  try {
+    if (typeof logoutUser === "function") {
+      await logoutUser();
+    }
+  } catch (e) {
+    // Continue clearing client state and redirecting even if network fails
+  }
+
+  _cachedAuthUser = null;
+  _authUnreachableError = null;
+  _authToastShown = false;
+  _authStateResolved = true;
+  window.__currentUser = null;
+  try {
+    localStorage.removeItem("jhoomrahi_isLoggedIn");
+    localStorage.removeItem("isLoggedIn");
+  } catch (e) {}
   sessionStorage.clear();
-  showToast("Logged out successfully. Redirecting to login...", "info");
+
+  if (typeof showToast === "function") {
+    showToast("Logged out successfully. Redirecting to login...", "info");
+  }
   setTimeout(() => {
     const target = getLoginUrl();
     window.location.replace(target);
@@ -188,17 +437,51 @@ function logout() {
 window.logout = logout;
 
 /**
- * Synchronizes navbar and drawer UI elements with current auth state.
- * - If `localStorage.getItem('jhoomrahi_isLoggedIn') !== 'true'`:
- *   Shows a "Log In" button in the navbar instead of the Profile avatar.
- * - If logged in:
- *   Shows the Profile avatar (Rohan Deshmukh) in the navbar.
+ * Builds the navbar profile pill markup for an authenticated user.
  *
- * @function initNavbarAuth
- * @returns {void}
+ * @function buildNavProfilePillHtml
+ * @param {Object} user - Authenticated user object from /auth/me
+ * @param {string} profileUrl - Relative URL to profile.html
+ * @returns {string} HTML string for the profile pill
  */
-function initNavbarAuth() {
-  const loggedIn = isLoggedIn();
+function buildNavProfilePillHtml(user, profileUrl) {
+  const fullName = user.name || user.email || "JhoomRahi Member";
+  const shortName = formatShortName(fullName);
+  const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName)}&background=6366f1&color=fff`;
+  const avatarUrl = user.avatar || fallbackAvatar;
+  const subtitle = user.city || formatRoleLabel(user.role);
+  const verifiedBadge = user.isVerified
+    ? `<svg class="w-3 h-3 text-indigo-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`
+    : "";
+
+  return `
+    <a href="${profileUrl}" class="flex items-center gap-2.5 p-1.5 pr-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors" data-nav-profile-pill aria-label="User Profile">
+      <img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(fullName)}" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='${escapeHtml(fallbackAvatar)}';" loading="lazy">
+      <div class="text-left text-xs leading-tight hidden sm:block">
+        <p class="font-bold text-slate-900 dark:text-white flex items-center gap-1">
+          <span>${escapeHtml(shortName)}</span>
+          ${verifiedBadge}
+        </p>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400">${escapeHtml(subtitle)}</p>
+      </div>
+    </a>
+  `;
+}
+
+/**
+ * Synchronizes navbar and drawer UI elements with the real authenticated user
+ * fetched via `getCurrentUser()`.
+ * - If unauthenticated (`user === null`): shows a "Log In" button in the navbar.
+ * - If authenticated: populates the navbar and mobile drawer with the user's
+ *   real name, avatar, verification status, and city/role.
+ *
+ * @async
+ * @function initNavbarAuth
+ * @returns {Promise<void>}
+ */
+async function initNavbarAuth() {
+  const user = await fetchCurrentAuthUser();
+  const loggedIn = Boolean(user);
   const loginUrl = getLoginUrl();
   const profileUrl = getProfileUrl();
 
@@ -206,18 +489,7 @@ function initNavbarAuth() {
   const navAuthSlots = document.querySelectorAll("[data-nav-auth-slot]");
   navAuthSlots.forEach((slot) => {
     if (loggedIn) {
-      slot.innerHTML = `
-        <a href="${profileUrl}" class="flex items-center gap-2.5 p-1.5 pr-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors" data-nav-profile-pill aria-label="User Profile">
-          <img src="https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff" alt="Rohan Deshmukh" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff';" loading="lazy">
-          <div class="text-left text-xs leading-tight hidden sm:block">
-            <p class="font-bold text-slate-900 dark:text-white flex items-center gap-1">
-              <span>Rohan D.</span>
-              <svg class="w-3 h-3 text-indigo-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-            </p>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400">Bengaluru</p>
-          </div>
-        </a>
-      `;
+      slot.innerHTML = buildNavProfilePillHtml(user, profileUrl);
     } else {
       slot.innerHTML = `
         <a href="${loginUrl}" class="btn btn-primary text-xs sm:text-sm py-2 px-4 rounded-xl font-semibold shadow-sm flex items-center gap-1.5" data-nav-auth-btn aria-label="Log In">
@@ -241,6 +513,8 @@ function initNavbarAuth() {
       loginBtn.setAttribute("aria-label", "Log In");
       loginBtn.innerHTML = "<span>Log In</span>";
       pill.replaceWith(loginBtn);
+    } else {
+      pill.outerHTML = buildNavProfilePillHtml(user, profileUrl);
     }
   });
 
@@ -262,18 +536,7 @@ function initNavbarAuth() {
     );
     staticLoginBtns.forEach((btn) => {
       if (btn.closest("[data-nav-auth-slot]")) return;
-      btn.outerHTML = `
-        <a href="${profileUrl}" class="flex items-center gap-2.5 p-1.5 pr-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors" data-nav-profile-pill aria-label="User Profile">
-          <img src="https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff" alt="Rohan Deshmukh" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff';" loading="lazy">
-          <div class="text-left text-xs leading-tight hidden sm:block">
-            <p class="font-bold text-slate-900 dark:text-white flex items-center gap-1">
-              <span>Rohan D.</span>
-              <svg class="w-3 h-3 text-indigo-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-            </p>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400">Bengaluru</p>
-          </div>
-        </a>
-      `;
+      btn.outerHTML = buildNavProfilePillHtml(user, profileUrl);
     });
   }
 
@@ -298,15 +561,23 @@ function initNavbarAuth() {
           </div>
         `;
       } else {
+        const fullName = user.name || user.email || "JhoomRahi Member";
+        const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName)}&background=6366f1&color=fff`;
+        const avatarUrl = user.avatar || fallbackAvatar;
+        const metaLine = [formatRoleLabel(user.role), user.city].filter(Boolean).join(" • ") || user.email;
+        const verifiedIcon = user.isVerified
+          ? `<i data-lucide="check-circle" class="w-3.5 h-3.5 text-indigo-500 shrink-0"></i>`
+          : "";
+
         drawerHeader.innerHTML = `
           <div class="flex items-center gap-3 w-full">
-            <img src="https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff" alt="Rohan Deshmukh" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Rohan+Deshmukh&background=6366f1&color=fff';" loading="lazy">
+            <img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(fullName)}" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='${escapeHtml(fallbackAvatar)}';" loading="lazy">
             <div class="min-w-0 flex-1">
               <p class="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
-                <span>Rohan Deshmukh</span>
-                <i data-lucide="check-circle" class="w-3.5 h-3.5 text-indigo-500 shrink-0"></i>
+                <span>${escapeHtml(fullName)}</span>
+                ${verifiedIcon}
               </p>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">SDE-1 @ Swiggy • Bengaluru</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(metaLine)}</p>
             </div>
           </div>
         `;
@@ -790,100 +1061,19 @@ function initNavScroll() {
 }
 
 /* ========================================================================= */
-/* 8. LINKEDIN-STYLE CONNECTION SYSTEM DATA & HELPERS                        */
+/* 8. CONNECTION SYSTEM HELPERS (BACKEND-BACKED, NO LOCALSTORAGE)            */
 /* ========================================================================= */
 
-const DEFAULT_CONNECTIONS_DATA = {
-  connections: [
-    {
-      id: "u1",
-      name: "Vikram Malhotra",
-      handle: "@vikram_m",
-      role: "Backend Engineer @ CRED",
-      location: "Indiranagar, Bengaluru",
-      avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200",
-      mutuals: 7,
-      connectedSince: "2 days ago",
-      verified: true
-    },
-    {
-      id: "u2",
-      name: "Tanvi Verma",
-      handle: "@tanvi_v",
-      role: "Product Designer @ Zomato",
-      location: "Koramangala, Bengaluru",
-      avatar: "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200",
-      mutuals: 4,
-      connectedSince: "1 week ago",
-      verified: true
-    },
-    {
-      id: "u3",
-      name: "Aman Gupta",
-      handle: "@aman_g",
-      role: "Data Analyst @ Swiggy",
-      location: "HSR Layout, Bengaluru",
-      avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200",
-      mutuals: 3,
-      connectedSince: "2 weeks ago",
-      verified: true
-    }
-  ],
-  receivedRequests: [
-    {
-      id: "req1",
-      name: "Priya Sharma",
-      handle: "@priya_design",
-      role: "UI/UX Designer @ Razorpay",
-      location: "Indiranagar, Bengaluru",
-      avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200",
-      mutuals: 5,
-      timeAgo: "2 hours ago",
-      note: "Hey Rohan! Loved your post on flatmates in Koramangala. Let's connect!",
-      verified: true
-    },
-    {
-      id: "req2",
-      name: "Kabir Mehta",
-      handle: "@kabir_sw",
-      role: "SDE Intern @ Flipkart",
-      location: "Bellandur, Bengaluru",
-      avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200",
-      mutuals: 3,
-      timeAgo: "Yesterday",
-      note: "Looking for travel buddies to Gokarna next month!",
-      verified: false
-    }
-  ],
-  sentRequests: [
-    {
-      id: "sent1",
-      name: "Ananya Iyer",
-      handle: "@ananya_i",
-      role: "Student @ IIT Bombay",
-      location: "Powai, Mumbai",
-      avatar: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=200",
-      timeAgo: "3 days ago",
-      status: "pending"
-    }
-  ]
-};
-
 function getConnectionsData() {
-  try {
-    const raw = localStorage.getItem("jhoomrahi_connections");
-    if (raw) return JSON.parse(raw);
-  } catch (e) {}
-  try {
-    localStorage.setItem("jhoomrahi_connections", JSON.stringify(DEFAULT_CONNECTIONS_DATA));
-  } catch (e) {}
-  return DEFAULT_CONNECTIONS_DATA;
+  return {
+    connections: [],
+    receivedRequests: [],
+    sentRequests: []
+  };
 }
 
-function saveConnectionsData(data) {
-  try {
-    localStorage.setItem("jhoomrahi_connections", JSON.stringify(data));
-  } catch (e) {}
+function saveConnectionsData() {
+  // Connections are persisted via /api/v1/connections endpoints
 }
 
 window.getConnectionsData = getConnectionsData;

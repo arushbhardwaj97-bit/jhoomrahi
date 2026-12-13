@@ -1,0 +1,324 @@
+// ============================================================================
+// JhoomRahi — Prisma Database Schema (PostgreSQL)
+// Phase 1: Core Models, Relationships & Performance Indexes
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// ENUMS
+// ----------------------------------------------------------------------------
+
+enum UserRole {
+  STUDENT
+  PROFESSIONAL
+  OWNER
+  ADMIN
+}
+
+enum GenderPreference {
+  UNISEX
+  MALE
+  FEMALE
+}
+
+enum MessageType {
+  TEXT
+  STICKER
+  GIF
+  IMAGE
+  SYSTEM
+}
+
+enum MessageStatus {
+  SENT
+  DELIVERED
+  READ
+}
+
+enum ConnectionStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+// ----------------------------------------------------------------------------
+// MODELS
+// ----------------------------------------------------------------------------
+
+model User {
+  id         String   @id @default(uuid())
+  name       String
+  email      String   @unique
+  password   String
+  role       UserRole @default(STUDENT)
+  isVerified Boolean  @default(false)
+  trustScore Int      @default(50)
+  avatar     String?
+  city       String?
+  bio        String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // One-to-One
+  roommateProfile RoommateProfile?
+
+  // One-to-Many
+  ownedPGs            PG[]         @relation("PGOwner")
+  hostedTrips         Trip[]       @relation("TripHost")
+  createdCommunities  Community[]  @relation("CommunityCreator")
+  sentMessages        Message[]    @relation("MessageSender")
+  sentConnections     Connection[] @relation("ConnectionSender")
+  receivedConnections Connection[] @relation("ConnectionReceiver")
+
+  // Many-to-Many
+  joinedTrips    Trip[]          @relation("TripParticipants")
+  savedPGs       PG[]            @relation("SavedPGs")
+  communities    Community[]     @relation("CommunityMembers")
+  chats          Chat[]          @relation("ChatParticipants")
+  communityPosts CommunityPost[] @relation("CommunityPostAuthor")
+  placeVotes     PlaceVote[]
+
+  @@index([email])
+  @@index([city])
+  @@index([role])
+}
+
+model PG {
+  id          String           @id @default(uuid())
+  title       String
+  tagline     String?
+  type        String           // e.g., "PG / Co-Living", "Student PG", "Shared Flat"
+  gender      GenderPreference @default(UNISEX)
+  city        String
+  area        String
+  fullAddress String?
+  rent        Int
+  deposit     Int
+  amenities   String[]
+  images      String[]
+  description String?
+  isVerified  Boolean          @default(false)
+  rating      Float            @default(0)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  // Relations
+  ownerId String
+  owner   User   @relation("PGOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  savedBy User[] @relation("SavedPGs")
+
+  @@index([city])
+  @@index([city, area])
+  @@index([gender])
+  @@index([rent])
+  @@index([ownerId])
+}
+
+model RoommateProfile {
+  id            String           @id @default(uuid())
+  sleepHabit    String           // e.g., "night_owl", "early_bird", "flexible"
+  foodHabit     String           // e.g., "pure_veg", "eggetarian", "non_veg"
+  cleanliness   String           // e.g., "daily_tidy", "moderate", "chill"
+  budget        Int
+  city          String?
+  targetAreas   String[]
+  seekingGender GenderPreference @default(UNISEX)
+  hasFlat       Boolean          @default(false)
+  moveInDate    String?
+  bio           String?
+  hobbies       String[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  // One-to-One with User
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([city])
+  @@index([budget])
+  @@index([sleepHabit, foodHabit, cleanliness])
+}
+
+model Trip {
+  id            String   @id @default(uuid())
+  title         String
+  destination   String
+  originCity    String?
+  startDate     DateTime
+  endDate       DateTime
+  startTime     String?
+  endTime       String?
+  budget        Int
+  vibe          String?
+  transportMode String?
+  description   String?
+  totalSlots    Int      @default(6)
+  coverImage    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // One-to-Many (Host)
+  hostId String
+  host   User   @relation("TripHost", fields: [hostId], references: [id], onDelete: Cascade)
+
+  // Many-to-Many (Participants / Squad)
+  participants User[] @relation("TripParticipants")
+
+  @@index([destination])
+  @@index([startDate])
+  @@index([hostId])
+}
+
+model Community {
+  id           String   @id @default(uuid())
+  name         String   @unique
+  category     String   // e.g., "Campus Tribe", "City Chapter"
+  city         String
+  description  String?
+  avatar       String?
+  coverImg     String?
+  membersCount Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // One-to-Many (Creator)
+  creatorId String
+  creator   User   @relation("CommunityCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+
+  // Many-to-Many (Members)
+  members User[]          @relation("CommunityMembers")
+  posts   CommunityPost[]
+
+  @@index([city])
+  @@index([category])
+  @@index([creatorId])
+}
+
+model CommunityPost {
+  id         String   @id @default(uuid())
+  content    String
+  tags       String[]
+  image      String?
+  likesCount Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  communityId String
+  community   Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User      @relation("CommunityPostAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([communityId, createdAt])
+  @@index([authorId])
+}
+
+model Chat {
+  id          String   @id @default(uuid())
+  name        String?  // Optional group chat name
+  contextTag  String?  // e.g., "Stay • HSR 2BHK Flat Share"
+  isGroup     Boolean  @default(false)
+  lastMessage String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Many-to-Many (Participants)
+  participants User[] @relation("ChatParticipants")
+
+  // One-to-Many (Messages)
+  messages Message[]
+
+  @@index([updatedAt])
+}
+
+model Message {
+  id        String        @id @default(uuid())
+  text      String
+  type      MessageType   @default(TEXT)
+  status    MessageStatus @default(SENT)
+  createdAt DateTime      @default(now())
+
+  // Relations
+  chatId   String
+  chat     Chat   @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  senderId String
+  sender   User   @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([chatId, createdAt])
+  @@index([senderId])
+}
+
+model Connection {
+  id        String           @id @default(uuid())
+  status    ConnectionStatus @default(PENDING)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  // Relations
+  senderId   String
+  sender     User   @relation("ConnectionSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiverId String
+  receiver   User   @relation("ConnectionReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId])
+  @@index([senderId, status])
+  @@index([receiverId, status])
+}
+
+model Place {
+  id           String   @id @default(uuid())
+  name         String
+  category     String   // "food" | "places" | "fun"
+  city         String
+  area         String
+  priceRange   String
+  priceLevel   Int      @default(1)
+  ratingPct    Int      @default(90)
+  reviewCount  Int      @default(0)
+  popularity   Int      @default(85)
+  recencyDays  Int      @default(1)
+  userMatchPct Int      @default(90)
+  upvotes      Int      @default(0)
+  downvotes    Int      @default(0)
+  tagline      String?
+  description  String?
+  reasonsWhy   String[]
+  timings      String?
+  address      String?
+  tags         String[]
+  images       String[]
+  perks        String[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  votes PlaceVote[]
+
+  @@index([category])
+  @@index([city])
+  @@index([category, city])
+  @@index([popularity])
+  @@index([ratingPct])
+}
+
+model PlaceVote {
+  id        String   @id @default(uuid())
+  voteType  String   // "up" | "down"
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  placeId String
+  place   Place  @relation(fields: [placeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, placeId])
+  @@index([placeId])
+}

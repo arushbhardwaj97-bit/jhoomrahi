@@ -63,7 +63,7 @@
   <!-- Lucide Icons CDN -->
   <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
 </head>
-<body class="bg-white dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased selection:bg-indigo-500 selection:text-white overflow-x-clip w-full max-w-full" x-data="{ mobileMenuOpen: false, filterDrawerOpen: false }">
+<body class="min-h-screen flex flex-col bg-white dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased selection:bg-indigo-500 selection:text-white overflow-x-clip w-full max-w-full" x-data="{ mobileMenuOpen: false, filterDrawerOpen: false }">
 
   <!-- ========================================================================= -->
   <!-- NATIVE APP MOBILE HEADER (< 768px)                                        -->
@@ -264,7 +264,7 @@
   <!-- ========================================================================= -->
   <!-- 2. BROWSE CONTENT: SIDEBAR + CARDS                                        -->
   <!-- ========================================================================= -->
-  <main class="max-w-7xl w-full max-w-full mx-auto px-4 sm:px-6 pt-6 pb-20">
+  <main class="flex-1 max-w-7xl w-full max-w-full mx-auto px-4 sm:px-6 pt-6 pb-12">
     
     <!-- Header Strip -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
@@ -419,10 +419,8 @@
   <!-- ========================================================================= -->
   <!-- 3. FOOTER (Minimal One-Line Copyright)                                    -->
   <!-- ========================================================================= -->
-  <footer class="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6">
-      <p>© <span id="current-year">2026</span> JhoomRahi Inc. Built for Indian Students & Young Professionals.</p>
-    </div>
+  <footer class="mt-auto py-4 text-center text-[11px] text-slate-400 dark:text-slate-500">
+    © <span id="current-year">2026</span> JhoomRahi
   </footer>
 
   <!-- Scripts -->
