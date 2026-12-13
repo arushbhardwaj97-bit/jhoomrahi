@@ -6,6 +6,7 @@ const {
   generateAccessToken,
   generateRefreshToken,
   verifyRefreshToken,
+  verifySignupToken,
   setAuthCookies,
   clearAuthCookies,
 } = require('../utils/jwt');
@@ -19,7 +20,18 @@ const BCRYPT_SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS) || 12;
  * @access  Public
  */
 const register = asyncHandler(async (req, res, next) => {
-  const { name, email, password, role, city, avatar } = req.body;
+  const { name, email, password, role, city, avatar, signupToken } = req.body;
+
+  let isEmailVerified = false;
+  if (signupToken) {
+    const decoded = verifySignupToken(signupToken);
+    if (decoded.email !== email) {
+      return next(
+        new AppError('Signup verification token does not match the provided email.', 400)
+      );
+    }
+    isEmailVerified = true;
+  }
 
   const existingUser = await prisma.user.findUnique({
     where: { email },
@@ -40,6 +52,7 @@ const register = asyncHandler(async (req, res, next) => {
       role,
       city,
       avatar,
+      isVerified: isEmailVerified,
     },
     select: SAFE_USER_SELECT,
   });

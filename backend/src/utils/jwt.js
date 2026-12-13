@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 
 const ACCESS_TOKEN_EXPIRY = '15m';
 const REFRESH_TOKEN_EXPIRY = '7d';
+const SIGNUP_TOKEN_EXPIRY = '15m';
 const ACCESS_TOKEN_MAX_AGE_MS = 15 * 60 * 1000;
 const REFRESH_TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -77,6 +78,35 @@ const verifyRefreshToken = (token) => {
 };
 
 /**
+ * Generates a short-lived JWT token proving email OTP verification for signup (15m).
+ * @param {string} email
+ */
+const generateSignupToken = (email) => {
+  return jwt.sign(
+    {
+      email,
+      type: 'signup_otp',
+    },
+    getAccessSecret(),
+    { expiresIn: SIGNUP_TOKEN_EXPIRY }
+  );
+};
+
+/**
+ * Verifies a signup OTP token and ensures its token type is 'signup_otp'.
+ * @param {string} token
+ */
+const verifySignupToken = (token) => {
+  const decoded = jwt.verify(token, getAccessSecret());
+  if (decoded.type !== 'signup_otp' || !decoded.email) {
+    const err = new Error('Invalid signup token');
+    err.name = 'JsonWebTokenError';
+    throw err;
+  }
+  return decoded;
+};
+
+/**
  * Builds shared cookie flags enforcing HttpOnly, Secure in prod, and SameSite=Lax.
  */
 const getBaseCookieOptions = () => ({
@@ -117,6 +147,8 @@ module.exports = {
   generateRefreshToken,
   verifyAccessToken,
   verifyRefreshToken,
+  generateSignupToken,
+  verifySignupToken,
   setAuthCookies,
   clearAuthCookies,
 };

@@ -19,6 +19,7 @@ const registerSchema = z
     role: z.enum(['STUDENT', 'PROFESSIONAL', 'OWNER']).optional().default('STUDENT'),
     city: z.string().trim().min(2).max(80).optional(),
     avatar: z.string().url('Avatar must be a valid URL').optional(),
+    signupToken: z.string().min(1, 'Signup token is invalid').optional(),
   })
   .strict();
 
@@ -35,7 +36,52 @@ const loginSchema = z
   })
   .strict();
 
+const emailField = z
+  .string({ required_error: 'Email is required' })
+  .trim()
+  .toLowerCase()
+  .email('Please provide a valid email address');
+
+const otpField = z
+  .string({ required_error: 'OTP code is required' })
+  .trim()
+  .regex(/^\d{6}$/, 'OTP must be a valid 6-digit code');
+
+const sendOtpSchema = z
+  .object({
+    email: emailField,
+    purpose: z.enum(['signup', 'login']).optional(),
+  })
+  .strict();
+
+const verifyOtpSchema = z
+  .object({
+    email: emailField,
+    otp: otpField.optional(),
+    otpCode: otpField.optional(),
+  })
+  .strict()
+  .refine((data) => Boolean(data.otp || data.otpCode), {
+    message: 'OTP code is required',
+    path: ['otp'],
+  });
+
+const loginOtpSchema = z
+  .object({
+    email: emailField,
+    otp: otpField.optional(),
+    otpCode: otpField.optional(),
+  })
+  .strict()
+  .refine((data) => Boolean(data.otp || data.otpCode), {
+    message: 'OTP code is required',
+    path: ['otp'],
+  });
+
 module.exports = {
   registerSchema,
   loginSchema,
+  sendOtpSchema,
+  verifyOtpSchema,
+  loginOtpSchema,
 };

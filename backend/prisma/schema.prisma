@@ -322,3 +322,14 @@ model PlaceVote {
   @@unique([userId, placeId])
   @@index([placeId])
 }
+
+model Otp {
+  id        String   @id @default(uuid())
+  email     String
+  otpCode   String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([expiresAt])
+}
