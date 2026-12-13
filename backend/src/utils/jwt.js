@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const ACCESS_TOKEN_EXPIRY = '15m';
 const REFRESH_TOKEN_EXPIRY = '7d';
 const SIGNUP_TOKEN_EXPIRY = '15m';
+const PASSWORD_RESET_TOKEN_EXPIRY = '10m';
 const ACCESS_TOKEN_MAX_AGE_MS = 15 * 60 * 1000;
 const REFRESH_TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -107,6 +108,36 @@ const verifySignupToken = (token) => {
 };
 
 /**
+ * Generates a short-lived JWT token proving security-question verification for password reset (10m).
+ * @param {{ id: string, email: string }} user
+ */
+const generatePasswordResetToken = (user) => {
+  return jwt.sign(
+    {
+      sub: user.id,
+      email: user.email,
+      type: 'password_reset',
+    },
+    getAccessSecret(),
+    { expiresIn: PASSWORD_RESET_TOKEN_EXPIRY }
+  );
+};
+
+/**
+ * Verifies a password reset token and ensures its token type is 'password_reset'.
+ * @param {string} token
+ */
+const verifyPasswordResetToken = (token) => {
+  const decoded = jwt.verify(token, getAccessSecret());
+  if (decoded.type !== 'password_reset' || !decoded.sub || !decoded.email) {
+    const err = new Error('Invalid password reset token');
+    err.name = 'JsonWebTokenError';
+    throw err;
+  }
+  return decoded;
+};
+
+/**
  * Builds shared cookie flags enforcing HttpOnly, Secure in prod, and SameSite=Lax.
  */
 const getBaseCookieOptions = () => ({
@@ -149,6 +180,8 @@ module.exports = {
   verifyRefreshToken,
   generateSignupToken,
   verifySignupToken,
+  generatePasswordResetToken,
+  verifyPasswordResetToken,
   setAuthCookies,
   clearAuthCookies,
 };

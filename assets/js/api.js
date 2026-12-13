@@ -140,8 +140,7 @@ async function apiRequest(endpoint, options = {}) {
   const isAuthEndpoint =
     endpoint.startsWith("/auth/login") ||
     endpoint.startsWith("/auth/register") ||
-    endpoint.startsWith("/auth/send-otp") ||
-    endpoint.startsWith("/auth/verify-otp") ||
+    endpoint.startsWith("/auth/forgot-password") ||
     endpoint.startsWith("/auth/refresh") ||
     endpoint.startsWith("/auth/logout");
 
@@ -204,7 +203,7 @@ async function loginUser(email, password) {
  *
  * @async
  * @function registerUser
- * @param {Object} userData - { name, email, password, role?, city?, avatar?, signupToken? }
+ * @param {Object} userData - { name, email, password, role?, city?, avatar?, securityQuestion1, securityAnswer1, securityQuestion2, securityAnswer2 }
  * @returns {Promise<{success: boolean, message: string, data: {user: Object}}>}
  */
 async function registerUser(userData) {
@@ -217,63 +216,59 @@ async function registerUser(userData) {
 }
 
 /**
- * Sends a 6-digit OTP verification code to the given email address.
- * Route: POST /api/v1/auth/send-otp
+ * Step 1 of Forgot Password: Fetches security questions for a registered email.
+ * Route: POST /api/v1/auth/forgot-password/questions
  *
  * @async
- * @function sendOtp
+ * @function getForgotPasswordQuestions
  * @param {string} email
- * @param {"signup"|"login"} [purpose]
- * @returns {Promise<{success: boolean, message: string, data: {email: string, expiresInSeconds: number}}>}
+ * @returns {Promise<{success: boolean, data: {email: string, securityQuestion1: string, securityQuestion2: string}}>}
  */
-async function sendOtp(email, purpose) {
-  const payload = { email };
-  if (purpose) {
-    payload.purpose = purpose;
-  }
-  return apiRequest("/auth/send-otp", {
+async function getForgotPasswordQuestions(email) {
+  return apiRequest("/auth/forgot-password/questions", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ email }),
     silent: true,
-    fallbackToast: "Unable to send OTP. Please try again.",
+    fallbackToast: "Unable to look up account. Please try again.",
   });
 }
 
 /**
- * Verifies a 6-digit signup OTP and returns a short-lived signupToken.
- * Route: POST /api/v1/auth/verify-otp
+ * Step 2 of Forgot Password: Verifies both security answers and returns a resetToken.
+ * Route: POST /api/v1/auth/forgot-password/verify
  *
  * @async
- * @function verifyOtp
+ * @function verifyForgotPasswordAnswers
  * @param {string} email
- * @param {string} otpCode
- * @returns {Promise<{success: boolean, message: string, data: {email: string, signupToken: string}}>}
+ * @param {string} securityAnswer1
+ * @param {string} securityAnswer2
+ * @returns {Promise<{success: boolean, data: {resetToken: string}}>}
  */
-async function verifyOtp(email, otpCode) {
-  return apiRequest("/auth/verify-otp", {
+async function verifyForgotPasswordAnswers(email, securityAnswer1, securityAnswer2) {
+  return apiRequest("/auth/forgot-password/verify", {
     method: "POST",
-    body: JSON.stringify({ email, otpCode }),
+    body: JSON.stringify({ email, securityAnswer1, securityAnswer2 }),
     silent: true,
-    fallbackToast: "Unable to verify OTP. Please try again.",
+    fallbackToast: "Unable to verify security answers. Please try again.",
   });
 }
 
 /**
- * Authenticates an existing user with email and 6-digit OTP via HttpOnly cookies.
- * Route: POST /api/v1/auth/login-otp
+ * Step 3 of Forgot Password: Sets a new password using a verified resetToken.
+ * Route: POST /api/v1/auth/forgot-password/reset
  *
  * @async
- * @function loginWithOtp
- * @param {string} email
- * @param {string} otpCode
- * @returns {Promise<{success: boolean, message: string, data: {user: Object}}>}
+ * @function resetForgotPassword
+ * @param {string} resetToken
+ * @param {string} newPassword
+ * @returns {Promise<{success: boolean, message: string}>}
  */
-async function loginWithOtp(email, otpCode) {
-  return apiRequest("/auth/login-otp", {
+async function resetForgotPassword(resetToken, newPassword) {
+  return apiRequest("/auth/forgot-password/reset", {
     method: "POST",
-    body: JSON.stringify({ email, otpCode }),
+    body: JSON.stringify({ resetToken, newPassword }),
     silent: true,
-    fallbackToast: "Unable to sign in with OTP. Please try again.",
+    fallbackToast: "Unable to reset password. Please try again.",
   });
 }
 

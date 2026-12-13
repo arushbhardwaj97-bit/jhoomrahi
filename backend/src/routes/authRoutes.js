@@ -5,9 +5,9 @@ const { protect } = require('../middlewares/authMiddleware');
 const {
   registerSchema,
   loginSchema,
-  sendOtpSchema,
-  verifyOtpSchema,
-  loginOtpSchema,
+  forgotPasswordQuestionsSchema,
+  verifySecurityAnswersSchema,
+  resetPasswordSchema,
 } = require('../utils/authValidator');
 const {
   register,
@@ -15,12 +15,10 @@ const {
   refresh,
   logout,
   getMe,
+  getSecurityQuestions,
+  verifySecurityAnswers,
+  resetPassword,
 } = require('../controllers/authController');
-const {
-  sendOtp,
-  verifyOtp,
-  loginWithOtp,
-} = require('../controllers/otpController');
 
 const router = express.Router();
 
@@ -39,9 +37,24 @@ const authLimiter = rateLimit({
 
 router.post('/register', authLimiter, validate(registerSchema), register);
 router.post('/login', authLimiter, validate(loginSchema), login);
-router.post('/send-otp', authLimiter, validate(sendOtpSchema), sendOtp);
-router.post('/verify-otp', authLimiter, validate(verifyOtpSchema), verifyOtp);
-router.post('/login-otp', authLimiter, validate(loginOtpSchema), loginWithOtp);
+router.post(
+  '/forgot-password/questions',
+  authLimiter,
+  validate(forgotPasswordQuestionsSchema),
+  getSecurityQuestions
+);
+router.post(
+  '/forgot-password/verify',
+  authLimiter,
+  validate(verifySecurityAnswersSchema),
+  verifySecurityAnswers
+);
+router.post(
+  '/forgot-password/reset',
+  authLimiter,
+  validate(resetPasswordSchema),
+  resetPassword
+);
 router.post('/refresh', authLimiter, refresh);
 router.post('/logout', logout);
 router.get('/me', protect, getMe);
