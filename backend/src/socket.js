@@ -15,6 +15,13 @@ let ioInstance = null;
 const onlineUsers = new Map();
 
 /**
+ * Tracks active/ringing WebRTC calls per socket ID so abrupt disconnects
+ * can notify the remote peer cleanly.
+ * @type {Map<string, { userId: string, peerId: string, chatId?: string }>}
+ */
+const activeCallSockets = new Map();
+
+/**
  * Zod schema validating incoming `send_message` socket payloads.
  */
 const socketSendMessageSchema = z
@@ -35,6 +42,57 @@ const socketSendMessageSchema = z
 const socketMarkSeenSchema = z
   .object({
     chatId: z.string().uuid('Invalid chat ID format.'),
+  })
+  .strict();
+
+const rtcSessionDescriptionSchema = z
+  .object({
+    type: z.enum(['offer', 'answer', 'pranswer', 'rollback']),
+    sdp: z.string().min(1, 'SDP payload is required.'),
+  })
+  .passthrough();
+
+const socketCallUserSchema = z
+  .object({
+    receiverId: z.string().uuid('Invalid receiver ID format.'),
+    chatId: z.string().uuid('Invalid chat ID format.'),
+    offer: rtcSessionDescriptionSchema,
+  })
+  .strict();
+
+const socketAcceptCallSchema = z
+  .object({
+    callerId: z.string().uuid('Invalid caller ID format.'),
+    chatId: z.string().uuid('Invalid chat ID format.').optional(),
+    answer: rtcSessionDescriptionSchema,
+  })
+  .strict();
+
+const socketRejectCallSchema = z
+  .object({
+    callerId: z.string().uuid('Invalid caller ID format.'),
+    chatId: z.string().uuid('Invalid chat ID format.').optional(),
+    reason: z.string().max(64).optional(),
+  })
+  .strict();
+
+const socketIceCandidateSchema = z
+  .object({
+    targetId: z.string().uuid('Invalid target ID format.'),
+    chatId: z.string().uuid('Invalid chat ID format.').optional(),
+    candidate: z
+      .object({
+        candidate: z.string(),
+      })
+      .passthrough(),
+  })
+  .strict();
+
+const socketEndCallSchema = z
+  .object({
+    targetId: z.string().uuid('Invalid target ID format.'),
+    chatId: z.string().uuid('Invalid chat ID format.').optional(),
+    reason: z.string().max(64).optional(),
   })
   .strict();
 
@@ -148,6 +206,45 @@ const ensureParticipantsInRoom = (io, chatId, participantIds) => {
       if (targetSocket) {
         targetSocket.join(chatId);
       }
+    }
+  }
+};
+
+/**
+ * Emits a socket event to all active sockets belonging to a user.
+ * @param {import('socket.io').Server} io
+ * @param {string} targetUserId
+ * @param {string} event
+ * @param {any} data
+ * @returns {boolean} True if at least one active socket received the event
+ */
+const emitToUser = (io, targetUserId, event, data) => {
+  const socketIds = onlineUsers.get(targetUserId);
+  if (!socketIds || socketIds.size === 0) return false;
+
+  let delivered = false;
+  for (const socketId of socketIds) {
+    const targetSocket = io.sockets.sockets.get(socketId);
+    if (targetSocket) {
+      targetSocket.emit(event, data);
+      delivered = true;
+    }
+  }
+  return delivered;
+};
+
+/**
+ * Clears active call tracking entries for a pair of users.
+ * @param {string} userA
+ * @param {string} userB
+ */
+const clearActiveCallForPair = (userA, userB) => {
+  for (const [sockId, entry] of activeCallSockets.entries()) {
+    const isPair =
+      (entry.userId === userA && entry.peerId === userB) ||
+      (entry.userId === userB && entry.peerId === userA);
+    if (isPair) {
+      activeCallSockets.delete(sockId);
     }
   }
 };
@@ -475,7 +572,188 @@ const initSocket = (httpServer) => {
       }
     });
 
+    // 6. Real-Time WebRTC Audio Call Signaling (Masked — No Phone Numbers)
+    socket.on('call_user', async (payload = {}, ack) => {
+      const sendAck = typeof ack === 'function' ? ack : null;
+
+      try {
+        const parsed = socketCallUserSchema.safeParse(payload);
+        if (!parsed.success) {
+          const errPayload = {
+            reason: 'VALIDATION_ERROR',
+            message: parsed.error.issues[0]?.message || 'Invalid call_user payload.',
+          };
+          socket.emit('socket_error', errPayload);
+          if (sendAck) sendAck({ success: false, ...errPayload });
+          return;
+        }
+
+        const { receiverId, chatId, offer } = parsed.data;
+
+        if (receiverId === userId) {
+          const selfErr = {
+            reason: 'INVALID_TARGET',
+            message: 'You cannot call yourself.',
+          };
+          if (sendAck) sendAck({ success: false, ...selfErr });
+          return;
+        }
+
+        // Verify both caller and receiver are participants of this chat (BOLA check)
+        const chat = await prisma.chat.findUnique({
+          where: { id: chatId },
+          select: {
+            id: true,
+            participants: { select: { id: true } },
+          },
+        });
+
+        if (!chat) {
+          const notFound = { reason: 'NOT_FOUND', message: 'Chat not found.' };
+          if (sendAck) sendAck({ success: false, ...notFound });
+          return;
+        }
+
+        const participantIds = chat.participants.map((p) => p.id);
+        if (!participantIds.includes(userId) || !participantIds.includes(receiverId)) {
+          const forbidden = {
+            reason: 'FORBIDDEN',
+            message: 'Forbidden: Both users must be participants in this chat.',
+          };
+          socket.emit('socket_error', forbidden);
+          if (sendAck) sendAck({ success: false, ...forbidden });
+          return;
+        }
+
+        if (!isUserOnline(receiverId)) {
+          const offlinePayload = {
+            receiverId,
+            chatId,
+            reason: 'OFFLINE',
+            message: 'User is currently offline and cannot receive calls.',
+          };
+          socket.emit('call_unavailable', offlinePayload);
+          if (sendAck) sendAck({ success: false, ...offlinePayload });
+          return;
+        }
+
+        activeCallSockets.set(socket.id, { userId, peerId: receiverId, chatId });
+
+        emitToUser(io, receiverId, 'incoming_call', {
+          callerId: userId,
+          callerName: socket.user.name,
+          callerAvatar: socket.user.avatar || null,
+          chatId,
+          offer,
+        });
+
+        if (sendAck) sendAck({ success: true });
+      } catch (err) {
+        console.error(`[Socket] call_user error for user ${userId}:`, err);
+        const serverError = {
+          reason: 'SERVER_ERROR',
+          message: 'Failed to initiate masked call.',
+        };
+        if (sendAck) sendAck({ success: false, ...serverError });
+      }
+    });
+
+    socket.on('accept_call', (payload = {}, ack) => {
+      const sendAck = typeof ack === 'function' ? ack : null;
+      const parsed = socketAcceptCallSchema.safeParse(payload);
+
+      if (!parsed.success) {
+        const errPayload = {
+          reason: 'VALIDATION_ERROR',
+          message: parsed.error.issues[0]?.message || 'Invalid accept_call payload.',
+        };
+        if (sendAck) sendAck({ success: false, ...errPayload });
+        return;
+      }
+
+      const { callerId, chatId, answer } = parsed.data;
+      activeCallSockets.set(socket.id, { userId, peerId: callerId, chatId });
+
+      const delivered = emitToUser(io, callerId, 'accept_call', {
+        receiverId: userId,
+        receiverName: socket.user.name,
+        chatId,
+        answer,
+      });
+
+      if (!delivered) {
+        clearActiveCallForPair(userId, callerId);
+        if (sendAck) {
+          sendAck({
+            success: false,
+            reason: 'CALLER_OFFLINE',
+            message: 'Caller disconnected before call could connect.',
+          });
+        }
+        return;
+      }
+
+      if (sendAck) sendAck({ success: true });
+    });
+
+    socket.on('reject_call', (payload = {}) => {
+      const parsed = socketRejectCallSchema.safeParse(payload);
+      if (!parsed.success) return;
+
+      const { callerId, chatId, reason } = parsed.data;
+      clearActiveCallForPair(userId, callerId);
+
+      emitToUser(io, callerId, 'reject_call', {
+        receiverId: userId,
+        receiverName: socket.user.name,
+        chatId,
+        reason: reason || 'rejected',
+      });
+    });
+
+    socket.on('ice_candidate', (payload = {}) => {
+      const parsed = socketIceCandidateSchema.safeParse(payload);
+      if (!parsed.success) return;
+
+      const { targetId, chatId, candidate } = parsed.data;
+      emitToUser(io, targetId, 'ice_candidate', {
+        fromUserId: userId,
+        chatId,
+        candidate,
+      });
+    });
+
+    socket.on('end_call', (payload = {}) => {
+      const parsed = socketEndCallSchema.safeParse(payload);
+      if (!parsed.success) return;
+
+      const { targetId, chatId, reason } = parsed.data;
+      clearActiveCallForPair(userId, targetId);
+
+      emitToUser(io, targetId, 'end_call', {
+        fromUserId: userId,
+        chatId,
+        reason: reason || 'ended',
+      });
+    });
+
     socket.on('disconnect', (reason) => {
+      const callEntry = activeCallSockets.get(socket.id);
+      if (callEntry) {
+        activeCallSockets.delete(socket.id);
+        const stillInCallWithPeer = Array.from(activeCallSockets.values()).some(
+          (entry) => entry.userId === userId && entry.peerId === callEntry.peerId
+        );
+        if (!stillInCallWithPeer) {
+          clearActiveCallForPair(userId, callEntry.peerId);
+          emitToUser(io, callEntry.peerId, 'end_call', {
+            fromUserId: userId,
+            chatId: callEntry.chatId,
+            reason: 'disconnected',
+          });
+        }
+      }
+
       removeOnlineSocket(userId, socket.id);
       console.log(
         `[Socket] User ${socket.user.name} (${userId}) disconnected (${socket.id}): ${reason}`

@@ -306,7 +306,21 @@ function chatApp() {
     typingByChat: {},
     typingEmitThrottleAt: 0,
     stopTypingTimer: null,
-    showMaskedCallModal: false,
+    seenNowTick: Date.now(),
+    seenNowInterval: null,
+
+    // Real WebRTC Audio Calling state (100% Masked — No Phone Numbers)
+    callModalOpen: false,
+    callState: "idle", // 'idle' | 'calling' | 'incoming' | 'active'
+    callPeer: null,
+    incomingOffer: null,
+    peerConnection: null,
+    localStream: null,
+    pendingIceCandidates: [],
+    isCallMuted: false,
+    callDurationSeconds: 0,
+    callTimerInterval: null,
+    callRingTimeout: null,
     showNewChatModal: false,
     userSearchQuery: "",
     userSearchResults: [],
@@ -395,6 +409,27 @@ function chatApp() {
         this.mobileView = "thread";
       }
 
+      // Periodically refresh "Seen X mins ago" relative labels
+      if (!this.seenNowInterval) {
+        this.seenNowInterval = setInterval(() => {
+          this.seenNowTick = Date.now();
+        }, 30000);
+      }
+
+      // Mark messages seen when returning focus to an open chat tab
+      window.addEventListener("focus", () => {
+        if (this.activeChatId && this.isChatCurrentlyOpen(this.activeChatId)) {
+          this.emitMarkSeen(this.activeChatId);
+        }
+      });
+
+      // Gracefully notify peer if user closes tab during a call
+      window.addEventListener("beforeunload", () => {
+        if (this.callState !== "idle") {
+          this.endCall(true);
+        }
+      });
+
       if (window.lucide) window.lucide.createIcons();
     },
 
@@ -418,6 +453,9 @@ function chatApp() {
           if (typeof showToast === "function") {
             showToast("Connected to real-time chat!", "success");
           }
+        }
+        if (this.activeChatId && this.isChatCurrentlyOpen(this.activeChatId)) {
+          this.emitMarkSeen(this.activeChatId);
         }
       });
 
@@ -458,6 +496,35 @@ function chatApp() {
 
       socket.on("typing", (payload) => {
         this.handleIncomingTyping(payload);
+      });
+
+      socket.on("messages_seen", (payload) => {
+        this.handleMessagesSeen(payload);
+      });
+
+      // WebRTC Audio Calling signaling events
+      socket.on("incoming_call", (payload) => {
+        this.handleIncomingCall(payload);
+      });
+
+      socket.on("accept_call", (payload) => {
+        this.handleCallAccepted(payload);
+      });
+
+      socket.on("reject_call", (payload) => {
+        this.handleCallRejected(payload);
+      });
+
+      socket.on("ice_candidate", (payload) => {
+        this.handleRemoteIceCandidate(payload);
+      });
+
+      socket.on("end_call", (payload) => {
+        this.handleRemoteEndCall(payload);
+      });
+
+      socket.on("call_unavailable", (payload) => {
+        this.handleCallUnavailable(payload);
       });
     },
 
@@ -502,6 +569,7 @@ function chatApp() {
         gif: matchedGif,
         time: rawMsg.time || this.formatTimeLabel(rawMsg.createdAt),
         status: String(rawMsg.status || "sent").toLowerCase(),
+        seenAt: rawMsg.seenAt || null,
         deletedForMe: Boolean(rawMsg.deletedForMe),
         deletedForEveryone: Boolean(rawMsg.deletedForEveryone),
         isEdited: Boolean(rawMsg.isEdited)
@@ -615,6 +683,37 @@ function chatApp() {
       return `${firstName} is typing...`;
     },
 
+    get lastSentMessageId() {
+      if (!this.activeChat || !Array.isArray(this.activeChat.messages)) return null;
+      const visibleSent = this.activeChat.messages.filter(
+        m => !m.deletedForMe && !m.deletedForEveryone && m.sender === "me"
+      );
+      return visibleSent.length ? visibleSent[visibleSent.length - 1].id : null;
+    },
+
+    get formattedCallDuration() {
+      const total = Math.max(0, Number(this.callDurationSeconds) || 0);
+      const mins = String(Math.floor(total / 60)).padStart(2, "0");
+      const secs = String(total % 60).padStart(2, "0");
+      return `${mins}:${secs}`;
+    },
+
+    formatSeenAgo(seenAt) {
+      if (!seenAt) return "";
+      const seenTime = new Date(seenAt).getTime();
+      if (Number.isNaN(seenTime)) return "";
+      const now = this.seenNowTick || Date.now();
+      const diffMins = Math.max(0, Math.floor((now - seenTime) / 60000));
+      if (diffMins < 1) return "Seen just now";
+      if (diffMins === 1) return "Seen 1 min ago";
+      if (diffMins < 60) return `Seen ${diffMins} mins ago`;
+      const diffHours = Math.floor(diffMins / 60);
+      if (diffHours === 1) return "Seen 1 hr ago";
+      if (diffHours < 24) return `Seen ${diffHours} hrs ago`;
+      const diffDays = Math.floor(diffHours / 24);
+      return diffDays === 1 ? "Seen 1 day ago" : `Seen ${diffDays} days ago`;
+    },
+
     get filteredChats() {
       let list = this.chats || [];
 
@@ -663,6 +762,7 @@ function chatApp() {
       }
       this.mobileView = "thread";
       this.scrollToBottom();
+      this.emitMarkSeen(id);
 
       // Load full persisted message history from backend if not yet loaded
       if (found && !found.messagesLoaded && typeof getChatById === "function") {
@@ -676,6 +776,7 @@ function chatApp() {
             found.messagesLoaded = true;
             if (this.activeChatId === id) {
               this.scrollToBottom();
+              this.emitMarkSeen(id);
             }
           }
         } catch (err) {
@@ -1049,8 +1150,64 @@ function chatApp() {
       if (this.isChatCurrentlyOpen(chatId)) {
         targetChat.unread = 0;
         this.scrollToBottom();
+        if (normalizedMsg.sender === "them") {
+          this.emitMarkSeen(chatId);
+        }
       } else if (!alreadyExists && normalizedMsg.sender !== "me") {
         targetChat.unread = (targetChat.unread || 0) + 1;
+      }
+    },
+
+    emitMarkSeen(chatId = this.activeChatId) {
+      if (!chatId || !this.socket || !this.socket.connected) return;
+      if (!this.isChatCurrentlyOpen(chatId)) return;
+
+      const targetChat = this.chats.find(c => c.id === chatId);
+      if (targetChat && targetChat.messagesLoaded && Array.isArray(targetChat.messages)) {
+        const hasUnseenIncoming = targetChat.messages.some(
+          m => m.sender === "them" && !m.seenAt && m.status !== "read"
+        );
+        if (!hasUnseenIncoming) return;
+      }
+
+      this.socket.emit("mark_seen", { chatId }, (ack) => {
+        if (ack && ack.success && targetChat && Array.isArray(targetChat.messages)) {
+          const seenAt = ack.data?.seenAt || new Date().toISOString();
+          targetChat.messages.forEach((m) => {
+            if (m.sender === "them" && !m.seenAt) {
+              m.seenAt = seenAt;
+              m.status = "read";
+            }
+          });
+        }
+      });
+    },
+
+    handleMessagesSeen(payload) {
+      const chatId = payload?.chatId;
+      if (!chatId) return;
+      if (payload?.seenByUserId && this.currentUser?.id && payload.seenByUserId === this.currentUser.id) {
+        return;
+      }
+
+      const targetChat = this.chats.find(c => c.id === chatId);
+      if (!targetChat || !Array.isArray(targetChat.messages)) return;
+
+      const seenTimestamp = payload?.seenAt || new Date().toISOString();
+      let didUpdate = false;
+
+      targetChat.messages.forEach((msg) => {
+        if (msg.sender === "me" && (!msg.seenAt || msg.status !== "read")) {
+          if (!msg.seenAt) {
+            msg.seenAt = seenTimestamp;
+          }
+          msg.status = "read";
+          didUpdate = true;
+        }
+      });
+
+      if (didUpdate && this.activeChat && this.activeChat.id === chatId) {
+        this.activeChat.messages = [...targetChat.messages];
       }
     },
 
@@ -1144,14 +1301,485 @@ function chatApp() {
       };
     },
 
-    triggerMaskedCall() {
-      if (!this.activeChat) return;
-      this.showMaskedCallModal = true;
-      triggerMaskedCallBridge(this.activeChat.name);
+    getActiveCallTarget() {
+      if (!this.activeChat) return null;
+      const participants = Array.isArray(this.activeChat.participants) ? this.activeChat.participants : [];
+      const currentUserId = this.currentUser?.id;
+      const other = participants.find(p => p.id !== currentUserId) || participants[0] || null;
+      if (!other || !other.id || other.id === currentUserId) return null;
+
+      return {
+        id: other.id,
+        name: other.name || this.activeChat.name || "JhoomRahi Member",
+        avatar: other.avatar || this.activeChat.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(other.name || "User")}&background=6366f1&color=fff`,
+        chatId: this.activeChat.id
+      };
     },
 
-    closeMaskedCallModal() {
-      this.showMaskedCallModal = false;
+    createPeerConnection(targetUserId, chatId) {
+      const pc = new RTCPeerConnection({
+        iceServers: [
+          { urls: "stun:stun.l.google.com:19302" },
+          { urls: "stun:stun1.l.google.com:19302" }
+        ]
+      });
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate && this.socket && this.socket.connected && targetUserId) {
+          this.socket.emit("ice_candidate", {
+            targetId: targetUserId,
+            chatId,
+            candidate: typeof event.candidate.toJSON === "function"
+              ? event.candidate.toJSON()
+              : {
+                  candidate: event.candidate.candidate,
+                  sdpMid: event.candidate.sdpMid,
+                  sdpMLineIndex: event.candidate.sdpMLineIndex
+                }
+          });
+        }
+      };
+
+      pc.ontrack = (event) => {
+        const audioEl = document.getElementById("webrtc-remote-audio");
+        if (!audioEl) return;
+        audioEl.srcObject = (event.streams && event.streams[0])
+          ? event.streams[0]
+          : new MediaStream([event.track]);
+        audioEl.play().catch(() => {});
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (!this.peerConnection) return;
+        const state = this.peerConnection.connectionState;
+        if (state === "connected") {
+          this.transitionToActiveCall();
+        } else if (state === "failed" || state === "closed") {
+          if (this.callState !== "idle") {
+            if (typeof showToast === "function") {
+              showToast("Masked audio connection lost.", "warning");
+            }
+            this.endCall(false);
+          }
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        if (!this.peerConnection) return;
+        const iceState = this.peerConnection.iceConnectionState;
+        if (iceState === "connected" || iceState === "completed") {
+          this.transitionToActiveCall();
+        } else if (iceState === "failed") {
+          if (this.callState !== "idle") {
+            if (typeof showToast === "function") {
+              showToast("Unable to establish peer audio connection.", "error");
+            }
+            this.endCall(false);
+          }
+        }
+      };
+
+      this.peerConnection = pc;
+      return pc;
+    },
+
+    async flushPendingIceCandidates() {
+      if (!this.peerConnection || !this.peerConnection.remoteDescription) return;
+      const queued = [...this.pendingIceCandidates];
+      this.pendingIceCandidates = [];
+      for (const candidate of queued) {
+        try {
+          await this.peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+        } catch (err) {
+          console.warn("Failed to add queued ICE candidate:", err);
+        }
+      }
+    },
+
+    async triggerMaskedCall() {
+      if (!this.activeChat) return;
+
+      if (this.activeChat.isBlocked) {
+        if (typeof showToast === "function") {
+          showToast("Unblock this contact before starting a Masked Call.", "warning");
+        }
+        return;
+      }
+
+      if (this.activeChat.isGroup && (this.activeChat.participants?.length || 0) > 2) {
+        if (typeof showToast === "function") {
+          showToast("Masked Voice Calling is supported for 1-on-1 chats.", "info");
+        }
+        return;
+      }
+
+      if (!this.socket || !this.socket.connected) {
+        if (typeof showToast === "function") {
+          showToast("Real-time server disconnected. Please wait or refresh.", "error");
+        }
+        return;
+      }
+
+      if (this.callState !== "idle") {
+        if (typeof showToast === "function") {
+          showToast("A call is already in progress.", "warning");
+        }
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (typeof showToast === "function") {
+          showToast("Your browser does not support WebRTC microphone audio.", "error");
+        }
+        return;
+      }
+
+      const target = this.getActiveCallTarget();
+      if (!target) {
+        if (typeof showToast === "function") {
+          showToast("Could not identify call recipient.", "error");
+        }
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        this.localStream = stream;
+        this.callPeer = target;
+        this.pendingIceCandidates = [];
+        this.isCallMuted = false;
+        this.callDurationSeconds = 0;
+        this.callState = "calling";
+        this.callModalOpen = true;
+
+        const pc = this.createPeerConnection(target.id, target.chatId);
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        this.socket.emit(
+          "call_user",
+          {
+            receiverId: target.id,
+            chatId: target.chatId,
+            offer: { type: offer.type, sdp: offer.sdp }
+          },
+          (ack) => {
+            if (ack && !ack.success) {
+              if (typeof showToast === "function") {
+                showToast(ack.message || "Could not reach user.", "warning");
+              }
+              this.cleanupCallState();
+            }
+          }
+        );
+
+        this.callRingTimeout = setTimeout(() => {
+          if (this.callState === "calling") {
+            if (typeof showToast === "function") {
+              showToast(`${target.name} did not answer.`, "info");
+            }
+            this.endCall(true);
+          }
+        }, 45000);
+
+        this.$nextTick(() => {
+          if (window.lucide) window.lucide.createIcons();
+        });
+      } catch (err) {
+        console.error("Failed to start Masked Call:", err);
+        this.cleanupCallState();
+        if (typeof showToast === "function") {
+          showToast(
+            err?.name === "NotAllowedError"
+              ? "Microphone permission denied. Please allow mic access for Masked Calls."
+              : "Could not access microphone for Masked Call.",
+            "error"
+          );
+        }
+      }
+    },
+
+    handleIncomingCall(payload) {
+      if (!payload?.callerId || !payload?.offer) return;
+
+      if (this.callState !== "idle") {
+        if (this.socket && this.socket.connected) {
+          this.socket.emit("reject_call", {
+            callerId: payload.callerId,
+            chatId: payload.chatId,
+            reason: "busy"
+          });
+        }
+        return;
+      }
+
+      const callerName = payload.callerName || "JhoomRahi Member";
+      this.callPeer = {
+        id: payload.callerId,
+        name: callerName,
+        avatar: payload.callerAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(callerName)}&background=6366f1&color=fff`,
+        chatId: payload.chatId
+      };
+      this.incomingOffer = payload.offer;
+      this.pendingIceCandidates = [];
+      this.isCallMuted = false;
+      this.callDurationSeconds = 0;
+      this.callState = "incoming";
+      this.callModalOpen = true;
+
+      this.callRingTimeout = setTimeout(() => {
+        if (this.callState === "incoming") {
+          this.rejectIncomingCall("timeout");
+        }
+      }, 45000);
+
+      this.$nextTick(() => {
+        if (window.lucide) window.lucide.createIcons();
+      });
+    },
+
+    async acceptIncomingCall() {
+      if (this.callState !== "incoming" || !this.callPeer || !this.incomingOffer) return;
+
+      if (this.callRingTimeout) {
+        clearTimeout(this.callRingTimeout);
+        this.callRingTimeout = null;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (typeof showToast === "function") {
+          showToast("Your browser does not support WebRTC microphone audio.", "error");
+        }
+        this.rejectIncomingCall("unsupported");
+        return;
+      }
+
+      const callerId = this.callPeer.id;
+      const chatId = this.callPeer.chatId;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        this.localStream = stream;
+        this.isCallMuted = false;
+
+        const pc = this.createPeerConnection(callerId, chatId);
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+        await pc.setRemoteDescription(new RTCSessionDescription(this.incomingOffer));
+        this.incomingOffer = null;
+        await this.flushPendingIceCandidates();
+
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+
+        if (this.socket && this.socket.connected) {
+          this.socket.emit(
+            "accept_call",
+            {
+              callerId,
+              chatId,
+              answer: { type: answer.type, sdp: answer.sdp }
+            },
+            (ack) => {
+              if (ack && !ack.success) {
+                if (typeof showToast === "function") {
+                  showToast(ack.message || "Caller disconnected.", "warning");
+                }
+                this.cleanupCallState();
+              }
+            }
+          );
+        }
+
+        this.transitionToActiveCall();
+      } catch (err) {
+        console.error("Failed to accept Masked Call:", err);
+        if (typeof showToast === "function") {
+          showToast(
+            err?.name === "NotAllowedError"
+              ? "Microphone permission denied. Cannot answer call."
+              : "Failed to answer Masked Call.",
+            "error"
+          );
+        }
+        this.rejectIncomingCall("mic_error");
+      }
+    },
+
+    rejectIncomingCall(reason = "rejected") {
+      if (this.socket && this.socket.connected && this.callPeer?.id) {
+        this.socket.emit("reject_call", {
+          callerId: this.callPeer.id,
+          chatId: this.callPeer.chatId,
+          reason
+        });
+      }
+      this.cleanupCallState();
+    },
+
+    async handleCallAccepted(payload) {
+      if (this.callState !== "calling" || !this.peerConnection || !payload?.answer) return;
+
+      if (this.callRingTimeout) {
+        clearTimeout(this.callRingTimeout);
+        this.callRingTimeout = null;
+      }
+
+      try {
+        await this.peerConnection.setRemoteDescription(
+          new RTCSessionDescription(payload.answer)
+        );
+        await this.flushPendingIceCandidates();
+        this.transitionToActiveCall();
+      } catch (err) {
+        console.error("Failed to apply remote WebRTC answer:", err);
+        if (typeof showToast === "function") {
+          showToast("Failed to establish audio call.", "error");
+        }
+        this.endCall(true);
+      }
+    },
+
+    handleCallRejected(payload) {
+      if (this.callState === "idle") return;
+      const peerName = payload?.receiverName || this.callPeer?.name || "User";
+      let msg = `${peerName} declined the call.`;
+      if (payload?.reason === "busy") {
+        msg = `${peerName} is currently on another call.`;
+      } else if (payload?.reason === "timeout") {
+        msg = `${peerName} did not answer.`;
+      }
+      if (typeof showToast === "function") {
+        showToast(msg, "info");
+      }
+      this.cleanupCallState();
+    },
+
+    handleCallUnavailable(payload) {
+      if (this.callState !== "calling") return;
+      if (typeof showToast === "function") {
+        showToast(payload?.message || "User is currently offline.", "warning");
+      }
+      this.cleanupCallState();
+    },
+
+    async handleRemoteIceCandidate(payload) {
+      if (!payload?.candidate) return;
+      if (payload?.fromUserId && this.callPeer?.id && payload.fromUserId !== this.callPeer.id) {
+        return;
+      }
+
+      if (this.peerConnection && this.peerConnection.remoteDescription) {
+        try {
+          await this.peerConnection.addIceCandidate(new RTCIceCandidate(payload.candidate));
+        } catch (err) {
+          console.warn("Error adding remote ICE candidate:", err);
+        }
+      } else if (this.callState !== "idle") {
+        this.pendingIceCandidates.push(payload.candidate);
+      }
+    },
+
+    handleRemoteEndCall(payload) {
+      if (this.callState === "idle") return;
+      if (payload?.fromUserId && this.callPeer?.id && payload.fromUserId !== this.callPeer.id) {
+        return;
+      }
+      if (typeof showToast === "function") {
+        showToast(
+          payload?.reason === "disconnected"
+            ? "Call ended because the other user disconnected."
+            : "Masked call ended.",
+          "info"
+        );
+      }
+      this.cleanupCallState();
+    },
+
+    transitionToActiveCall() {
+      if (this.callState === "idle") return;
+      if (this.callRingTimeout) {
+        clearTimeout(this.callRingTimeout);
+        this.callRingTimeout = null;
+      }
+      this.callState = "active";
+      if (!this.callTimerInterval) {
+        this.callDurationSeconds = 0;
+        this.callTimerInterval = setInterval(() => {
+          this.callDurationSeconds += 1;
+        }, 1000);
+      }
+      this.$nextTick(() => {
+        if (window.lucide) window.lucide.createIcons();
+      });
+    },
+
+    toggleCallMute() {
+      if (!this.localStream) return;
+      this.isCallMuted = !this.isCallMuted;
+      this.localStream.getAudioTracks().forEach((track) => {
+        track.enabled = !this.isCallMuted;
+      });
+      this.$nextTick(() => {
+        if (window.lucide) window.lucide.createIcons();
+      });
+    },
+
+    endCall(emitSignal = true) {
+      if (emitSignal && this.socket && this.socket.connected && this.callPeer?.id) {
+        if (this.callState === "incoming") {
+          this.socket.emit("reject_call", {
+            callerId: this.callPeer.id,
+            chatId: this.callPeer.chatId,
+            reason: "rejected"
+          });
+        } else {
+          this.socket.emit("end_call", {
+            targetId: this.callPeer.id,
+            chatId: this.callPeer.chatId,
+            reason: "ended"
+          });
+        }
+      }
+      this.cleanupCallState();
+    },
+
+    cleanupCallState() {
+      if (this.callTimerInterval) {
+        clearInterval(this.callTimerInterval);
+        this.callTimerInterval = null;
+      }
+      if (this.callRingTimeout) {
+        clearTimeout(this.callRingTimeout);
+        this.callRingTimeout = null;
+      }
+      if (this.localStream) {
+        this.localStream.getTracks().forEach((track) => track.stop());
+        this.localStream = null;
+      }
+      if (this.peerConnection) {
+        this.peerConnection.onicecandidate = null;
+        this.peerConnection.ontrack = null;
+        this.peerConnection.onconnectionstatechange = null;
+        this.peerConnection.oniceconnectionstatechange = null;
+        try {
+          this.peerConnection.close();
+        } catch (e) {}
+        this.peerConnection = null;
+      }
+      const audioEl = document.getElementById("webrtc-remote-audio");
+      if (audioEl) {
+        audioEl.srcObject = null;
+      }
+      this.callModalOpen = false;
+      this.callState = "idle";
+      this.callPeer = null;
+      this.incomingOffer = null;
+      this.pendingIceCandidates = [];
+      this.isCallMuted = false;
+      this.callDurationSeconds = 0;
     },
 
     async openNewChatModal() {
