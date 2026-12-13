@@ -18,7 +18,12 @@ const updateMeSchema = z
     message: 'At least one field must be provided to update.',
   });
 
+const sessionIdParamSchema = z.object({
+  id: z.string().uuid('Invalid session ID format.'),
+});
+
 module.exports = {
   userSearchQuerySchema,
   updateMeSchema,
+  sessionIdParamSchema,
 };

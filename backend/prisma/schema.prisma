@@ -81,6 +81,7 @@ model User {
   sentMessages        Message[]    @relation("MessageSender")
   sentConnections     Connection[] @relation("ConnectionSender")
   receivedConnections Connection[] @relation("ConnectionReceiver")
+  sessions            Session[]
 
   // Many-to-Many
   joinedTrips    Trip[]          @relation("TripParticipants")
@@ -338,4 +339,18 @@ model Otp {
 
   @@index([email])
   @@index([expiresAt])
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userAgent    String?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+  lastActiveAt DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([userId, lastActiveAt])
 }

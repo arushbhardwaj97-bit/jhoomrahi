@@ -21,33 +21,39 @@ const getRefreshSecret = () => {
 /**
  * Generates a short-lived JWT access token (15m).
  * @param {{ id: string, role: string }} user
+ * @param {string} [sessionId]
  */
-const generateAccessToken = (user) => {
-  return jwt.sign(
-    {
-      sub: user.id,
-      role: user.role,
-      type: 'access',
-    },
-    getAccessSecret(),
-    { expiresIn: ACCESS_TOKEN_EXPIRY }
-  );
+const generateAccessToken = (user, sessionId) => {
+  const payload = {
+    sub: user.id,
+    role: user.role,
+    type: 'access',
+  };
+
+  if (sessionId) {
+    payload.sessionId = sessionId;
+  }
+
+  return jwt.sign(payload, getAccessSecret(), { expiresIn: ACCESS_TOKEN_EXPIRY });
 };
 
 /**
  * Generates a long-lived JWT refresh token (7d).
  * @param {{ id: string, role: string }} user
+ * @param {string} [sessionId]
  */
-const generateRefreshToken = (user) => {
-  return jwt.sign(
-    {
-      sub: user.id,
-      role: user.role,
-      type: 'refresh',
-    },
-    getRefreshSecret(),
-    { expiresIn: REFRESH_TOKEN_EXPIRY }
-  );
+const generateRefreshToken = (user, sessionId) => {
+  const payload = {
+    sub: user.id,
+    role: user.role,
+    type: 'refresh',
+  };
+
+  if (sessionId) {
+    payload.sessionId = sessionId;
+  }
+
+  return jwt.sign(payload, getRefreshSecret(), { expiresIn: REFRESH_TOKEN_EXPIRY });
 };
 
 /**
@@ -165,6 +171,33 @@ const setAuthCookies = (res, accessToken, refreshToken) => {
 };
 
 /**
+ * Extracts sessionId from access/refresh cookies without failing on expiration,
+ * used to clean up database sessions on logout.
+ * @param {Record<string, string>|undefined} cookies
+ * @returns {string|null}
+ */
+const extractSessionIdFromCookies = (cookies) => {
+  const candidates = [
+    { token: cookies?.refreshToken, secret: getRefreshSecret(), expectedType: 'refresh' },
+    { token: cookies?.accessToken, secret: getAccessSecret(), expectedType: 'access' },
+  ];
+
+  for (const { token, secret, expectedType } of candidates) {
+    if (!token) continue;
+    try {
+      const decoded = jwt.verify(token, secret, { ignoreExpiration: true });
+      if (decoded?.type === expectedType && decoded?.sessionId) {
+        return decoded.sessionId;
+      }
+    } catch {
+      // Ignore malformed tokens during logout cleanup
+    }
+  }
+
+  return null;
+};
+
+/**
  * Clears auth cookies using matching cookie attributes.
  */
 const clearAuthCookies = (res) => {
@@ -182,6 +215,7 @@ module.exports = {
   verifySignupToken,
   generatePasswordResetToken,
   verifyPasswordResetToken,
+  extractSessionIdFromCookies,
   setAuthCookies,
   clearAuthCookies,
 };

@@ -4,12 +4,8 @@ const { Resend } = require('resend');
 const prisma = require('../config/db');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
-const {
-  generateAccessToken,
-  generateRefreshToken,
-  generateSignupToken,
-  setAuthCookies,
-} = require('../utils/jwt');
+const { generateSignupToken } = require('../utils/jwt');
+const { createSessionAndIssueTokens } = require('./authController');
 const { SAFE_USER_SELECT } = require('../middlewares/authMiddleware');
 
 const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
@@ -197,9 +193,7 @@ const loginWithOtp = asyncHandler(async (req, res, next) => {
         select: SAFE_USER_SELECT,
       });
 
-  const accessToken = generateAccessToken(user);
-  const refreshToken = generateRefreshToken(user);
-  setAuthCookies(res, accessToken, refreshToken);
+  await createSessionAndIssueTokens(req, res, user);
 
   return res.status(200).json({
     success: true,

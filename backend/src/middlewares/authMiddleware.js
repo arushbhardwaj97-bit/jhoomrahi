@@ -16,8 +16,48 @@ const SAFE_USER_SELECT = {
   createdAt: true,
 };
 
+const LAST_ACTIVE_THROTTLE_MS = 60 * 1000;
+
 /**
- * Protects routes by verifying the JWT access token from the HttpOnly cookie.
+ * Resolves the user and validates that the Session referenced by decoded.sessionId
+ * still exists and belongs to the token subject.
+ *
+ * @param {{ sub?: string, sessionId?: string }} decoded
+ */
+const resolveAuthenticatedSession = async (decoded) => {
+  if (!decoded?.sub || !decoded?.sessionId) {
+    return null;
+  }
+
+  const session = await prisma.session.findUnique({
+    where: { id: decoded.sessionId },
+    select: {
+      id: true,
+      userId: true,
+      lastActiveAt: true,
+      user: { select: SAFE_USER_SELECT },
+    },
+  });
+
+  if (!session || session.userId !== decoded.sub || !session.user) {
+    return null;
+  }
+
+  if (Date.now() - session.lastActiveAt.getTime() > LAST_ACTIVE_THROTTLE_MS) {
+    prisma.session
+      .update({
+        where: { id: session.id },
+        data: { lastActiveAt: new Date() },
+      })
+      .catch(() => {});
+  }
+
+  return { user: session.user, sessionId: session.id };
+};
+
+/**
+ * Protects routes by verifying the JWT access token from the HttpOnly cookie
+ * and confirming the underlying device session has not been revoked.
  */
 const protect = asyncHandler(async (req, res, next) => {
   const token = req.cookies?.accessToken;
@@ -27,17 +67,16 @@ const protect = asyncHandler(async (req, res, next) => {
   }
 
   const decoded = verifyAccessToken(token);
+  const resolved = await resolveAuthenticatedSession(decoded);
 
-  const user = await prisma.user.findUnique({
-    where: { id: decoded.sub },
-    select: SAFE_USER_SELECT,
-  });
-
-  if (!user) {
-    return next(new AppError('The account associated with this session no longer exists.', 401));
+  if (!resolved) {
+    return next(
+      new AppError('Session is invalid or has been revoked. Please log in again.', 401)
+    );
   }
 
-  req.user = user;
+  req.user = resolved.user;
+  req.sessionId = resolved.sessionId;
   return next();
 });
 
@@ -53,12 +92,10 @@ const optionalProtect = asyncHandler(async (req, res, next) => {
 
   try {
     const decoded = verifyAccessToken(token);
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.sub },
-      select: SAFE_USER_SELECT,
-    });
-    if (user) {
-      req.user = user;
+    const resolved = await resolveAuthenticatedSession(decoded);
+    if (resolved) {
+      req.user = resolved.user;
+      req.sessionId = resolved.sessionId;
     }
   } catch {
     // Ignore invalid/expired token for optional auth routes
@@ -82,5 +119,6 @@ module.exports = {
   protect,
   optionalProtect,
   restrictTo,
+  resolveAuthenticatedSession,
   SAFE_USER_SELECT,
 };

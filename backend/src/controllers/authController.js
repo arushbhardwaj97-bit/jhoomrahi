@@ -8,6 +8,7 @@ const {
   verifyRefreshToken,
   generatePasswordResetToken,
   verifyPasswordResetToken,
+  extractSessionIdFromCookies,
   setAuthCookies,
   clearAuthCookies,
 } = require('../utils/jwt');
@@ -16,6 +17,56 @@ const { SAFE_USER_SELECT } = require('../middlewares/authMiddleware');
 const BCRYPT_SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS) || 12;
 
 const normalizeSecurityAnswer = (answer) => String(answer || '').trim().toLowerCase();
+
+/**
+ * Extracts normalized user-agent and client IP address from the incoming request.
+ * @param {import('express').Request} req
+ */
+const extractClientMeta = (req) => {
+  const rawUserAgent =
+    typeof req.get === 'function' ? req.get('user-agent') : req.headers?.['user-agent'];
+  const userAgent = rawUserAgent ? String(rawUserAgent).slice(0, 512) : null;
+
+  const forwarded = req.headers?.['x-forwarded-for'];
+  const forwardedIp = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : null;
+  const rawIp = req.ip || forwardedIp || req.socket?.remoteAddress || null;
+  const ipAddress = rawIp ? String(rawIp).replace(/^::ffff:/, '').slice(0, 64) : null;
+
+  return { userAgent, ipAddress };
+};
+
+/**
+ * Creates a persistent device Session record, embeds sessionId into the JWT
+ * payloads, and attaches HttpOnly auth cookies to the response.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {{ id: string, role: string }} user
+ */
+const createSessionAndIssueTokens = async (req, res, user) => {
+  const { userAgent, ipAddress } = extractClientMeta(req);
+
+  const session = await prisma.session.create({
+    data: {
+      userId: user.id,
+      userAgent,
+      ipAddress,
+    },
+    select: {
+      id: true,
+      userAgent: true,
+      ipAddress: true,
+      createdAt: true,
+      lastActiveAt: true,
+    },
+  });
+
+  const accessToken = generateAccessToken(user, session.id);
+  const refreshToken = generateRefreshToken(user, session.id);
+  setAuthCookies(res, accessToken, refreshToken);
+
+  return session;
+};
 
 /**
  * @desc    Register a new user account and issue HttpOnly auth cookies
@@ -67,9 +118,7 @@ const register = asyncHandler(async (req, res, next) => {
     select: SAFE_USER_SELECT,
   });
 
-  const accessToken = generateAccessToken(user);
-  const refreshToken = generateRefreshToken(user);
-  setAuthCookies(res, accessToken, refreshToken);
+  await createSessionAndIssueTokens(req, res, user);
 
   return res.status(201).json({
     success: true,
@@ -105,9 +154,7 @@ const login = asyncHandler(async (req, res, next) => {
 
   const { password: _removed, ...user } = userRecord;
 
-  const accessToken = generateAccessToken(user);
-  const refreshToken = generateRefreshToken(user);
-  setAuthCookies(res, accessToken, refreshToken);
+  await createSessionAndIssueTokens(req, res, user);
 
   return res.status(200).json({
     success: true,
@@ -130,33 +177,52 @@ const refresh = asyncHandler(async (req, res, next) => {
 
   const decoded = verifyRefreshToken(token);
 
-  const user = await prisma.user.findUnique({
-    where: { id: decoded.sub },
-    select: SAFE_USER_SELECT,
-  });
-
-  if (!user) {
+  if (!decoded.sessionId) {
     clearAuthCookies(res);
-    return next(new AppError('User belonging to this session no longer exists.', 401));
+    return next(new AppError('Session is invalid or has expired. Please log in again.', 401));
   }
 
-  const newAccessToken = generateAccessToken(user);
-  const newRefreshToken = generateRefreshToken(user);
+  const session = await prisma.session.findUnique({
+    where: { id: decoded.sessionId },
+    select: {
+      id: true,
+      userId: true,
+      user: { select: SAFE_USER_SELECT },
+    },
+  });
+
+  if (!session || session.userId !== decoded.sub || !session.user) {
+    clearAuthCookies(res);
+    return next(new AppError('Session has been revoked or no longer exists.', 401));
+  }
+
+  await prisma.session.update({
+    where: { id: session.id },
+    data: { lastActiveAt: new Date() },
+  });
+
+  const newAccessToken = generateAccessToken(session.user, session.id);
+  const newRefreshToken = generateRefreshToken(session.user, session.id);
   setAuthCookies(res, newAccessToken, newRefreshToken);
 
   return res.status(200).json({
     success: true,
     message: 'Session refreshed successfully.',
-    data: { user },
+    data: { user: session.user },
   });
 });
 
 /**
- * @desc    Logout user and clear HttpOnly auth cookies
+ * @desc    Logout user, revoke current device session, and clear HttpOnly auth cookies
  * @route   POST /api/v1/auth/logout
  * @access  Public
  */
 const logout = asyncHandler(async (req, res) => {
+  const sessionId = extractSessionIdFromCookies(req.cookies);
+  if (sessionId) {
+    await prisma.session.deleteMany({ where: { id: sessionId } }).catch(() => {});
+  }
+
   clearAuthCookies(res);
 
   return res.status(200).json({
@@ -281,16 +347,119 @@ const resetPassword = asyncHandler(async (req, res, next) => {
 
   const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { password: hashedPassword },
-  });
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: { password: hashedPassword },
+    }),
+    prisma.session.deleteMany({
+      where: { userId: user.id },
+    }),
+  ]);
 
   clearAuthCookies(res);
 
   return res.status(200).json({
     success: true,
     message: 'Password reset successfully. Please log in with your new password.',
+  });
+});
+
+/**
+ * @desc    List all active device sessions for the authenticated user
+ * @route   GET /api/v1/users/sessions
+ * @access  Private
+ */
+const getActiveSessions = asyncHandler(async (req, res) => {
+  const sessions = await prisma.session.findMany({
+    where: { userId: req.user.id },
+    orderBy: { lastActiveAt: 'desc' },
+    select: {
+      id: true,
+      userAgent: true,
+      ipAddress: true,
+      createdAt: true,
+      lastActiveAt: true,
+    },
+  });
+
+  const formattedSessions = sessions.map((session) => ({
+    ...session,
+    isCurrent: session.id === req.sessionId,
+  }));
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      sessions: formattedSessions,
+      currentSessionId: req.sessionId,
+    },
+  });
+});
+
+/**
+ * @desc    Revoke a specific device session belonging to the authenticated user
+ * @route   DELETE /api/v1/users/sessions/:id
+ * @access  Private
+ */
+const revokeSession = asyncHandler(async (req, res, next) => {
+  const { id } = req.params;
+
+  const existingSession = await prisma.session.findFirst({
+    where: {
+      id,
+      userId: req.user.id,
+    },
+    select: { id: true },
+  });
+
+  if (!existingSession) {
+    return next(new AppError('Session not found.', 404));
+  }
+
+  await prisma.session.delete({
+    where: { id: existingSession.id },
+  });
+
+  const revokedCurrentSession = existingSession.id === req.sessionId;
+  if (revokedCurrentSession) {
+    clearAuthCookies(res);
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: revokedCurrentSession
+      ? 'Current session revoked successfully.'
+      : 'Device session revoked successfully.',
+    data: {
+      revokedSessionId: existingSession.id,
+      revokedCurrentSession,
+    },
+  });
+});
+
+/**
+ * @desc    Revoke all active device sessions except the current one
+ * @route   DELETE /api/v1/users/sessions
+ * @access  Private
+ */
+const revokeOtherSessions = asyncHandler(async (req, res) => {
+  const result = await prisma.session.deleteMany({
+    where: {
+      userId: req.user.id,
+      id: { not: req.sessionId },
+    },
+  });
+
+  return res.status(200).json({
+    success: true,
+    message:
+      result.count > 0
+        ? `Logged out of ${result.count} other device(s).`
+        : 'No other active device sessions found.',
+    data: {
+      revokedCount: result.count,
+    },
   });
 });
 
@@ -303,4 +472,8 @@ module.exports = {
   getSecurityQuestions,
   verifySecurityAnswers,
   resetPassword,
+  getActiveSessions,
+  revokeSession,
+  revokeOtherSessions,
+  createSessionAndIssueTokens,
 };
