@@ -3,6 +3,7 @@ const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
 const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
+const { containsPhoneNumber } = require('../socket');
 
 /**
  * Verifies the chat exists and the authenticated user is a participant (BOLA).
@@ -198,6 +199,14 @@ const sendMessage = asyncHandler(async (req, res) => {
   await assertChatParticipant(req.params.id, req.user.id);
 
   const { text, type } = req.body;
+  const normalizedType = String(type || 'TEXT').toUpperCase();
+
+  if (normalizedType === 'TEXT' && containsPhoneNumber(text)) {
+    throw new AppError(
+      'Sharing phone numbers is disabled for your safety and privacy. Please use Masked Call instead.',
+      400
+    );
+  }
 
   const [message] = await prisma.$transaction([
     prisma.message.create({

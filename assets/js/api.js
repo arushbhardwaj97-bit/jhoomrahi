@@ -98,6 +98,26 @@ let refreshPromise = null;
  * @function trySilentRefresh
  * @returns {Promise<boolean>} True if refresh succeeded
  */
+let _isRedirectingToLogin = false;
+
+function handleUnauthorizedSessionRedirect(endpoint, hadSession) {
+  if (typeof window === "undefined") return;
+  const path = window.location.pathname || "";
+  const isAuthPage = /(?:login|signup|forgot-password)\.html$/i.test(path);
+  const isProtectedPage = /(?:dashboard|chat|profile)\.html$/i.test(path) || /\/(?:stay|travel)\/post\.html$/i.test(path);
+
+  // Never redirect from auth pages or passive /auth/me guest probes
+  if (isAuthPage || endpoint === "/auth/me") return;
+  if (!hadSession && !isProtectedPage) return;
+  if (_isRedirectingToLogin) return;
+
+  _isRedirectingToLogin = true;
+  window.__currentUser = null;
+  const loginPath = /\/(?:stay|travel|discover)\//.test(path) ? "../login.html" : "login.html";
+  const redirectTarget = `${path}${window.location.search || ""}`;
+  window.location.href = `${loginPath}?redirect=${encodeURIComponent(redirectTarget)}`;
+}
+
 async function trySilentRefresh() {
   if (!refreshPromise) {
     refreshPromise = fetch(`${API_BASE_URL}/auth/refresh`, {
@@ -168,11 +188,16 @@ async function apiRequest(endpoint, options = {}) {
     endpoint.startsWith("/auth/refresh") ||
     endpoint.startsWith("/auth/logout");
 
+  const hadSession = typeof window !== "undefined" && Boolean(window.__currentUser);
+
   if (response.status === 401 && !isAuthEndpoint && !_retried) {
     const refreshed = await trySilentRefresh();
     if (refreshed) {
       return apiRequest(endpoint, { ...options, _retried: true });
     }
+    handleUnauthorizedSessionRedirect(endpoint, hadSession);
+  } else if (response.status === 401 && !isAuthEndpoint && _retried) {
+    handleUnauthorizedSessionRedirect(endpoint, hadSession);
   }
 
   const payload = await response.json().catch(() => null);

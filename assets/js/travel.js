@@ -359,17 +359,21 @@ function renderCalendar() {
 
   activeTrips.forEach((t) => {
     if (!t.startDate) return;
-    const startStr = String(t.startDate).split("T")[0];
+    const startStr = toLocalDateKey(t.startDate);
+    if (!startStr) return;
 
     if (!departures.has(startStr)) departures.set(startStr, []);
     departures.get(startStr).push(t);
 
-    const cur = new Date(startStr);
-    const end = new Date((t.endDate ? String(t.endDate).split("T")[0] : startStr));
+    const endStr = toLocalDateKey(t.endDate) || startStr;
+    const [sy, sm, sd] = startStr.split("-").map(Number);
+    const [ey, em, ed] = endStr.split("-").map(Number);
+    const cur = new Date(sy, (sm || 1) - 1, sd || 1);
+    const end = new Date(ey, (em || 1) - 1, ed || 1);
     cur.setDate(cur.getDate() + 1);
 
     while (cur <= end) {
-      const dStr = cur.toISOString().split("T")[0];
+      const dStr = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, "0")}-${String(cur.getDate()).padStart(2, "0")}`;
       if (!ongoingDays.has(dStr)) ongoingDays.set(dStr, []);
       ongoingDays.get(dStr).push(t);
       cur.setDate(cur.getDate() + 1);
@@ -474,11 +478,26 @@ function nextMonth() {
   renderFeedTrips();
 }
 
+function toLocalDateKey(dateInput) {
+  if (!dateInput) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(dateInput).trim())) {
+    return String(dateInput).trim();
+  }
+  const parsed = new Date(dateInput);
+  if (Number.isNaN(parsed.getTime())) {
+    return String(dateInput).split("T")[0];
+  }
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, "0");
+  const d = String(parsed.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function jumpToToday() {
   const now = new Date();
   TravelState.currentYear = now.getFullYear();
   TravelState.currentMonth = now.getMonth();
-  TravelState.selectedDate = now.toISOString().split("T")[0];
+  TravelState.selectedDate = toLocalDateKey(now);
   renderCalendar();
   renderFeedTrips();
 }
@@ -495,18 +514,19 @@ function renderFeedTrips() {
   if (TravelState.selectedDate) {
     const sel = TravelState.selectedDate;
     displayed = activeTrips.filter((t) => {
-      const start = String(t.startDate || "").split("T")[0];
-      const end = t.endDate ? String(t.endDate).split("T")[0] : start;
+      const start = toLocalDateKey(t.startDate);
+      const end = toLocalDateKey(t.endDate) || start;
       return sel >= start && sel <= end;
     });
 
     if (feedHeader) {
-      const dateObj = new Date(sel);
+      const [sy, sm, sd] = sel.split("-").map(Number);
+      const dateObj = new Date(sy, (sm || 1) - 1, sd || 1);
       feedHeader.textContent = `Trips active on ${dateObj.toLocaleDateString("en-IN", { month: "short", day: "numeric", year: "numeric" })}`;
     }
   } else {
     const curMonthPrefix = `${TravelState.currentYear}-${String(TravelState.currentMonth + 1).padStart(2, "0")}`;
-    displayed = activeTrips.filter((t) => t.startDate && String(t.startDate).startsWith(curMonthPrefix));
+    displayed = activeTrips.filter((t) => toLocalDateKey(t.startDate).startsWith(curMonthPrefix));
 
     if (displayed.length === 0) {
       displayed = activeTrips;
@@ -662,7 +682,7 @@ function renderBrowseTripCards() {
   const filtered = TravelState.trips.filter((t) => {
     if (cityVal !== "all" && (t.originCity || "").toLowerCase() !== cityVal.toLowerCase()) return false;
     if (vibeVal !== "all" && t.vibeCategory !== vibeVal && !(t.vibe || "").toLowerCase().includes(vibeVal.toLowerCase())) return false;
-    if (t.budget > Number(maxBudgetVal)) return false;
+    if (Number(maxBudgetVal) < 25000 && t.budget > Number(maxBudgetVal)) return false;
 
     if (searchVal) {
       const hay = `${t.title} ${t.destination} ${t.originCity} ${t.vibe} ${t.description} ${t.host.name}`.toLowerCase();

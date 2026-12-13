@@ -475,7 +475,8 @@
                 class="btn btn-secondary text-xs px-2.5 sm:px-4 py-1.5 sm:py-2 flex items-center gap-1 sm:gap-1.5 shadow-sm hover:scale-105 shrink-0"
                 title="Call via JhoomRahi encrypted voice bridge without sharing phone numbers">
                 <i data-lucide="phone-call" class="w-3.5 h-3.5 text-slate-900 dark:text-white"></i>
-                <span class="font-bold text-[11px] sm:text-xs">Masked Call</span>
+                <span class="hidden sm:inline font-bold text-xs">Masked Call</span>
+                <span class="sm:hidden font-bold text-[11px]">Call</span>
                 <span class="hidden lg:inline text-[10px] opacity-80">(100% Private)</span>
               </button>
 
@@ -829,11 +830,11 @@
           </template>
 
           <!-- Typing Indicator Animation -->
-          <div x-show="isTypingReply" class="flex items-center gap-2 max-w-[120px] bg-white/80 dark:bg-slate-800/80 backdrop-blur-md border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 rounded-full shadow-xs animate-pulse">
+          <div x-show="Boolean(typingIndicatorText)" class="flex items-center gap-2 max-w-[220px] bg-white/80 dark:bg-slate-800/80 backdrop-blur-md border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 rounded-full shadow-xs animate-pulse">
             <span class="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce"></span>
             <span class="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:0.2s]"></span>
             <span class="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:0.4s]"></span>
-            <span class="text-[10px] text-slate-400 font-medium ml-1">typing...</span>
+            <span class="text-[10px] text-slate-500 dark:text-slate-300 font-medium ml-1 truncate" x-text="typingIndicatorText">typing...</span>
           </div>
 
         </div>

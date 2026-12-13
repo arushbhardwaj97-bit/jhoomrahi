@@ -1282,7 +1282,7 @@ function renderPGListings() {
   let filtered = StayState.pgs.filter(item => {
     if (cityVal !== "all" && item.city.toLowerCase() !== cityVal.toLowerCase()) return false;
     if (genderVal !== "all" && item.gender !== genderVal && item.gender !== "unisex") return false;
-    if (item.rent > Number(maxRentVal)) return false;
+    if (Number(maxRentVal) < 35000 && item.rent > Number(maxRentVal)) return false;
     if (typeVal !== "all" && !item.type.toLowerCase().includes(typeVal.toLowerCase())) return false;
 
     if (checkedAmenities.length > 0) {

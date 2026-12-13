@@ -12,8 +12,9 @@
 /* 1. SECURE PII REGEX PATTERNS & RED WARNING TOAST                          */
 /* ========================================================================= */
 
-// Catches 10-digit Indian numbers with or without +91 / 0, spaces, dashes, or dots
-const PII_PHONE_REGEX = /(?:(?:\+|0{0,2})91[\s.-]*)?[6-9]\d{2}[\s.-]*\d{3}[\s.-]*\d{4}\b|\b[6-9]\d{9}\b|\b\d{5}[\s.-]+\d{5}\b/g;
+// Catches 10-digit Indian numbers (with optional +91/91/0 & separators) + 10-digit generic formatted numbers
+const INDIAN_PHONE_REGEX = /(?:^|[^\d])(?:\+?91[\s.-]?|0)?[6-9](?:[\s.-]?\d){9}(?=$|[^\d])/;
+const GENERIC_PHONE_REGEX = /(?:^|[^\d])(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?=$|[^\d])/;
 
 /**
  * HTML escape utility to strictly protect against XSS injection
@@ -37,9 +38,8 @@ function escapeHTML(str) {
  */
 function containsPhonePII(text) {
   if (!text) return false;
-  // Reset lastIndex for stateful global regex
-  PII_PHONE_REGEX.lastIndex = 0;
-  return PII_PHONE_REGEX.test(text.trim());
+  const trimmed = String(text).trim();
+  return INDIAN_PHONE_REGEX.test(trimmed) || GENERIC_PHONE_REGEX.test(trimmed);
 }
 
 /**
@@ -227,7 +227,31 @@ function dashboardApp() {
         if (typeof getChats === "function") {
           try {
             const chats = await getChats();
-            this.recentChats = Array.isArray(chats) ? chats.slice(0, 3) : [];
+            const currentId = authUser?.id || this.user?.id || null;
+            this.recentChats = (Array.isArray(chats) ? chats : []).slice(0, 3).map((chat) => {
+              const participants = Array.isArray(chat.participants) ? chat.participants : [];
+              const other = participants.find((p) => p.id !== currentId) || participants[0] || null;
+              const name = (chat.isGroup && chat.name)
+                ? chat.name
+                : (chat.name || other?.name || "JhoomRahi Member");
+              const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=6366f1&color=fff`;
+              const ts = chat.updatedAt || chat.lastMessageAt || chat.createdAt;
+              const parsedDate = ts ? new Date(ts) : null;
+              const timeLabel = parsedDate && !Number.isNaN(parsedDate.getTime())
+                ? parsedDate.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true })
+                : (chat.time || "Recent");
+              const lastMsgText = typeof chat.lastMessage === "string"
+                ? chat.lastMessage
+                : (chat.lastMessage?.text || "Tap to open conversation");
+              return {
+                ...chat,
+                name,
+                avatar: chat.avatar || other?.avatar || fallbackAvatar,
+                time: timeLabel,
+                lastMessage: lastMsgText,
+                unread: Number(chat.unread) || 0,
+              };
+            });
             this.unreadMessagesCount = this.recentChats.reduce((sum, c) => sum + (c.unread || 0), 0);
           } catch (chatErr) {
             this.recentChats = [];
@@ -629,6 +653,17 @@ function chatApp() {
 
       socket.on("call_answered_elsewhere", (payload) => {
         this.handleCallAnsweredElsewhere(payload);
+      });
+
+      socket.on("streak_updated", (payload) => {
+        if (payload && typeof payload.streakCount === "number") {
+          if (this.currentUser) {
+            this.currentUser.streakCount = payload.streakCount;
+          }
+          if (window.__currentUser) {
+            window.__currentUser.streakCount = payload.streakCount;
+          }
+        }
       });
 
       socket.on("session_revoked", (payload) => {
@@ -1110,6 +1145,12 @@ function chatApp() {
       const cleanText = typeof text === "string" ? text.trim() : "";
       if (!chatId || !cleanText) return;
 
+      const normalizedType = String(type || "TEXT").toUpperCase();
+      if (normalizedType === "TEXT" && containsPhonePII(cleanText)) {
+        this.handleMessageBlocked({ chatId });
+        return;
+      }
+
       if (!this.socket || !this.socket.connected) {
         this._wasDisconnected = true;
         this.reconnectSocket();
@@ -1122,7 +1163,6 @@ function chatApp() {
         return;
       }
 
-      const normalizedType = String(type || "TEXT").toUpperCase();
       this.isSendingMessage = true;
 
       this.socket.emit("send_message", { chatId, text: cleanText, type: normalizedType }, (ack) => {
@@ -1136,6 +1176,10 @@ function chatApp() {
 
           if (ack.data && ack.data.message) {
             this.handleIncomingMessage(ack.data.message);
+          }
+          if (ack.data && typeof ack.data.streakCount === "number") {
+            if (this.currentUser) this.currentUser.streakCount = ack.data.streakCount;
+            if (window.__currentUser) window.__currentUser.streakCount = ack.data.streakCount;
           }
 
           if (typeof showToast === "function") {

@@ -26,52 +26,18 @@ const DiscoverState = {
   activeDetailPlace: null
 };
 
-const DISCOVER_VOTES_STORAGE_KEY = "jhoomrahi_discover_votes";
-
 /**
- * Initializes user votes from localStorage (with in-memory fallback)
- */
-function initStoredVotes() {
-  if (!DiscoverState.userVotes || typeof DiscoverState.userVotes !== "object") {
-    DiscoverState.userVotes = {};
-  }
-  try {
-    const raw = localStorage.getItem(DISCOVER_VOTES_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") {
-        DiscoverState.userVotes = { ...parsed, ...DiscoverState.userVotes };
-      }
-    }
-  } catch (e) {
-    // Ignore storage access issues
-  }
-}
-
-/**
- * Persists guest vote state to localStorage
- */
-function saveStoredVotes() {
-  try {
-    localStorage.setItem(
-      DISCOVER_VOTES_STORAGE_KEY,
-      JSON.stringify(DiscoverState.userVotes || {})
-    );
-  } catch (e) {
-    // Ignore storage access issues
-  }
-}
-
-/**
- * Syncs authoritative server userVote (for logged-in users) or session vote (for guests)
- * onto a normalized Place object.
+ * Syncs authoritative server userVote onto a normalized Place object without cross-account localStorage leaks.
  * @param {Object} place
  */
 function syncPlaceUserVote(place) {
   if (!place) return place;
+  const isAuthenticated = typeof window !== "undefined" && Boolean(window.__currentUser);
   if (place.userVote === "up" || place.userVote === "down") {
     DiscoverState.userVotes[place.id] = place.userVote;
-    saveStoredVotes();
+  } else if (isAuthenticated) {
+    delete DiscoverState.userVotes[place.id];
+    place.userVote = null;
   } else {
     place.userVote = DiscoverState.userVotes[place.id] || null;
   }
@@ -195,7 +161,6 @@ async function handlePlaceVote(placeId, voteType, event) {
     event.preventDefault();
   }
 
-  initStoredVotes();
   if (DiscoverState.pendingVotes[placeId]) return;
 
   // Find place in memory
@@ -234,8 +199,6 @@ async function handlePlaceVote(placeId, voteType, event) {
     }
   }
 
-  saveStoredVotes();
-
   // Trigger bounce / pop animation on clicked button
   if (event && event.currentTarget) {
     const btn = event.currentTarget;
@@ -268,7 +231,6 @@ async function handlePlaceVote(placeId, voteType, event) {
     } else {
       delete DiscoverState.userVotes[placeId];
     }
-    saveStoredVotes();
 
     place.score = calculatePlaceScore(place);
     if (document.getElementById("discover-detail-container")) {
@@ -297,7 +259,6 @@ async function handlePlaceVote(placeId, voteType, event) {
     } else {
       delete DiscoverState.userVotes[placeId];
     }
-    saveStoredVotes();
 
     if (document.getElementById("discover-detail-container")) {
       updateDetailViewRatings(place);
@@ -411,7 +372,6 @@ function updateDetailViewRatings(place) {
  */
 async function initDiscoverList(category) {
   DiscoverState.activeCategory = category;
-  initStoredVotes();
 
   setupListFilterListeners();
   await loadAndRenderRankedPlaces();
@@ -751,7 +711,6 @@ function resetDiscoverFilters() {
  * Initializes discover/city.html
  */
 async function initDiscoverCity() {
-  initStoredVotes();
   setupCityLandingFilters();
   await loadAndRenderCityHighlights();
 }
@@ -910,7 +869,6 @@ async function loadAndRenderCityHighlights() {
  * Initializes the single place detail view
  */
 async function initDiscoverDetail() {
-  initStoredVotes();
   const container = document.getElementById("discover-detail-container");
   if (!container) return;
 

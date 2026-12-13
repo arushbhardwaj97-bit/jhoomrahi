@@ -1175,12 +1175,24 @@
           </div>
 
           <div>
-            <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Role & Workplace / College</label>
-            <input 
-              type="text" 
+            <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Role</label>
+            <select 
               x-model="editForm.role" 
-              class="w-full px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500" 
-              required>
+              class="w-full px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500">
+              <option value="STUDENT">Student</option>
+              <option value="PROFESSIONAL">Working Professional</option>
+              <option value="OWNER">PG / Property Owner</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Bio</label>
+            <textarea 
+              x-model="editForm.bio" 
+              rows="2"
+              maxlength="500"
+              placeholder="Share a quick intro about your routine, college/workplace, or travel vibe..."
+              class="w-full px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500"></textarea>
           </div>
 
           <div>
@@ -1193,12 +1205,20 @@
           </div>
 
           <div>
-            <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Avatar Image URL</label>
-            <input 
-              type="url" 
-              x-model="editForm.avatar" 
-              class="w-full px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500">
-            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Recommended: Clean headshot or UI Avatars link.</p>
+            <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Profile Photo (Upload or Image URL)</label>
+            <div class="space-y-2">
+              <input 
+                type="file" 
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                @change="handleAvatarUpload($event)"
+                class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 dark:file:bg-indigo-950/60 file:text-indigo-600 dark:file:text-indigo-300 hover:file:bg-indigo-100 cursor-pointer">
+              <input 
+                type="text" 
+                x-model="editForm.avatar" 
+                placeholder="https://... or uploaded Base64 image"
+                class="w-full px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500">
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Upload an image (compressed up to 1080px) or paste an HTTPS avatar URL.</p>
           </div>
 
           <div class="pt-2 flex items-center justify-end gap-3">
@@ -1268,8 +1288,9 @@
         openEditModal: false,
         editForm: {
           name: "",
-          role: "",
+          role: "STUDENT",
           location: "",
+          bio: "",
           avatar: ""
         },
 
@@ -1306,7 +1327,9 @@
               name: fullName,
               handle: authUser.email ? `@${authUser.email.split("@")[0]}` : "",
               email: authUser.email || "",
+              rawRole: authUser.role || "STUDENT",
               role: roleLabel,
+              bio: authUser.bio || "",
               location: authUser.city || "India",
               avatar: authUser.avatar || fallbackAvatar,
               isVerified: Boolean(authUser.isVerified),
@@ -1367,8 +1390,9 @@
           // Populate edit form
           this.editForm = {
             name: this.user.name,
-            role: this.user.role,
+            role: this.user.rawRole || "STUDENT",
             location: this.user.location,
+            bio: this.user.bio || "",
             avatar: this.user.avatar
           };
 
@@ -1561,21 +1585,61 @@
           } catch (e) {}
         },
 
+        async handleAvatarUpload(event) {
+          const file = event?.target?.files?.[0];
+          if (!file) return;
+          try {
+            if (typeof readImageFileAsBase64 === "function") {
+              this.editForm.avatar = await readImageFileAsBase64(file, 800, 0.85);
+            } else {
+              const reader = new FileReader();
+              this.editForm.avatar = await new Promise((resolve, reject) => {
+                reader.onload = () => resolve(String(reader.result || ""));
+                reader.onerror = () => reject(new Error("Failed to read image"));
+                reader.readAsDataURL(file);
+              });
+            }
+            if (typeof showToast === "function") {
+              showToast("Profile photo ready. Click Save Changes to apply.", "info");
+            }
+          } catch (err) {
+            if (typeof showToast === "function") {
+              showToast(err?.message || "Failed to load selected image.", "error");
+            }
+          } finally {
+            if (event?.target) event.target.value = "";
+          }
+        },
+
         async saveProfile() {
           const nextName = this.editForm.name.trim() || this.user.name;
           const nextCity = this.editForm.location.trim();
+          const nextRole = ["STUDENT", "PROFESSIONAL", "OWNER"].includes(this.editForm.role)
+            ? this.editForm.role
+            : null;
+          const nextBio = typeof this.editForm.bio === "string" ? this.editForm.bio.trim() : "";
           const nextAvatar = this.editForm.avatar.trim();
 
           try {
             if (typeof updateMyProfile === "function") {
               const payload = { name: nextName };
               if (nextCity) payload.city = nextCity;
+              if (nextRole) payload.role = nextRole;
+              if (nextBio !== undefined) payload.bio = nextBio;
               if (nextAvatar) payload.avatar = nextAvatar;
               const updated = await updateMyProfile(payload);
               if (updated) {
                 this.user.name = updated.name || nextName;
+                this.user.rawRole = updated.role || nextRole || this.user.rawRole;
+                this.user.role = typeof formatRoleLabel === "function"
+                  ? formatRoleLabel(this.user.rawRole)
+                  : (updated.role || this.user.role);
+                this.user.bio = typeof updated.bio === "string" ? updated.bio : nextBio;
                 this.user.location = updated.city || nextCity || this.user.location;
                 this.user.avatar = updated.avatar || this.user.avatar;
+                if (window.__currentUser) {
+                  window.__currentUser = { ...window.__currentUser, ...updated };
+                }
               }
             }
             this.openEditModal = false;
