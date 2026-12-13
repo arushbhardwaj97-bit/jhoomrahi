@@ -3,7 +3,7 @@
   JhoomRahi — Phase 1 Member Login
   Target Audience: Students & Young Professionals across India
   Tech Stack: HTML5, Plain CSS, Tailwind CDN, Alpine.js, Lucide Icons
-  Auth Method: Email & Password with HttpOnly JWT cookies
+  Auth Method: Email & Password OR Email OTP with HttpOnly JWT cookies
 -->
 <html lang="en">
 <head>
@@ -54,6 +54,7 @@
   <!-- Design System & Animations CSS -->
   <link rel="stylesheet" href="assets/css/style.css">
   <link rel="stylesheet" href="assets/css/animations.css">
+  <style>[x-cloak] { display: none !important; }</style>
 
   <!-- Alpine.js CDN -->
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -148,20 +149,52 @@
       </div>
 
       <!-- Main Login Form Container -->
-      <div class="max-w-md w-full mx-auto my-auto space-y-8">
-        
-        <!-- Header -->
-        <div class="space-y-2">
-          <h1 class="font-heading font-bold text-3xl sm:text-4xl text-slate-900 dark:text-white tracking-tight">
-            Welcome back
-          </h1>
-          <p class="text-slate-500 dark:text-slate-400 text-sm sm:text-base">
-            Log in to continue to your JhoomRahi circles.
-          </p>
-        </div>
+      <div class="max-w-md w-full mx-auto my-auto space-y-6 relative">
+        <div class="ambient-glow ambient-glow-indigo -top-12 -right-12 w-56 h-56 opacity-40"></div>
 
-        <!-- Login Form -->
-        <form @submit.prevent="handleSubmit" class="space-y-5">
+        <!-- Glassmorphism Card -->
+        <div class="relative z-10 rounded-3xl bg-white/85 dark:bg-slate-900/75 backdrop-blur-xl border border-slate-200/85 dark:border-slate-800/85 p-6 sm:p-8 shadow-xl shadow-slate-900/5 dark:shadow-black/40 space-y-6">
+
+          <!-- Header -->
+          <div class="space-y-2">
+            <h1 class="font-heading font-bold text-3xl sm:text-4xl text-slate-900 dark:text-white tracking-tight">
+              Welcome back
+            </h1>
+            <p class="text-slate-500 dark:text-slate-400 text-sm sm:text-base">
+              Log in to continue to your JhoomRahi circles.
+            </p>
+          </div>
+
+          <!-- Login Mode Tabs: Password vs OTP -->
+          <div
+            role="tablist"
+            aria-label="Login method"
+            class="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-slate-100/90 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="loginMode === 'password'"
+              @click="switchMode('password')"
+              :disabled="isLoggingIn || isSendingOtp"
+              class="py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200"
+              :class="loginMode === 'password'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm border border-slate-200/70 dark:border-slate-700'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'">
+              Login with Password
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="loginMode === 'otp'"
+              @click="switchMode('otp')"
+              :disabled="isLoggingIn || isSendingOtp"
+              class="py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200"
+              :class="loginMode === 'otp'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm border border-slate-200/70 dark:border-slate-700'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'">
+              Login with OTP
+            </button>
+          </div>
 
           <!-- Inline Error Alert -->
           <div
@@ -169,127 +202,241 @@
             x-transition
             x-cloak
             role="alert"
-            class="flex items-start gap-2.5 p-3.5 rounded-2xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-medium">
+            class="flex items-start gap-2.5 p-3.5 rounded-2xl border border-rose-200 dark:border-rose-800/60 bg-rose-50/90 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-medium">
             <svg class="w-4 h-4 mt-0.5 shrink-0 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
             </svg>
             <span x-text="errorMessage"></span>
           </div>
-          
-          <!-- Email Input -->
-          <div class="space-y-1.5">
-            <label for="email" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
-              Email
-            </label>
-            
-            <div class="relative">
-              <input 
-                id="email" 
-                type="email" 
-                x-model="email" 
-                @input="errorMessage = ''"
-                :disabled="isLoggingIn"
-                placeholder="you@example.com" 
-                autocomplete="email"
-                required 
-                class="input pl-11"
-                :class="{ 'opacity-70 cursor-not-allowed': isLoggingIn }"
-              >
-              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
-                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207"></path></svg>
-              </div>
-            </div>
-          </div>
 
-          <!-- Password Input -->
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between">
-              <label for="password" class="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                Password
+          <!-- =============================================================== -->
+          <!-- TAB 1: LOGIN WITH PASSWORD                                      -->
+          <!-- =============================================================== -->
+          <form x-show="loginMode === 'password'" @submit.prevent="handleSubmit" class="space-y-5">
+            <!-- Email Input -->
+            <div class="space-y-1.5">
+              <label for="email" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                Email
               </label>
-              <a href="forgot-password.html" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
-                Forgot password?
-              </a>
+              <div class="relative">
+                <input
+                  id="email"
+                  type="email"
+                  x-model="email"
+                  @input="errorMessage = ''"
+                  :disabled="isLoggingIn"
+                  placeholder="you@example.com"
+                  autocomplete="email"
+                  required
+                  class="input pl-11"
+                  :class="{ 'opacity-70 cursor-not-allowed': isLoggingIn }"
+                >
+                <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                  <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207"></path></svg>
+                </div>
+              </div>
             </div>
 
-            <div class="relative">
-              <input
-                id="password"
-                :type="showPassword ? 'text' : 'password'"
-                x-model="password"
-                @input="errorMessage = ''"
-                :disabled="isLoggingIn"
-                placeholder="Enter your password"
-                autocomplete="current-password"
-                required
-                class="input pl-11 pr-11"
-                :class="{ 'opacity-70 cursor-not-allowed': isLoggingIn }"
-              >
-              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
-                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
-                </svg>
+            <!-- Password Input -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="password" class="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  Password
+                </label>
+                <a href="forgot-password.html" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
+                  Forgot password?
+                </a>
               </div>
-              <button
-                type="button"
-                @click="showPassword = !showPassword"
-                class="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
-                :aria-label="showPassword ? 'Hide password' : 'Show password'">
-                <svg x-show="!showPassword" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
-                </svg>
-                <svg x-show="showPassword" x-cloak class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"></path>
-                </svg>
-              </button>
+
+              <div class="relative">
+                <input
+                  id="password"
+                  :type="showPassword ? 'text' : 'password'"
+                  x-model="password"
+                  @input="errorMessage = ''"
+                  :disabled="isLoggingIn"
+                  placeholder="Enter your password"
+                  autocomplete="current-password"
+                  required
+                  class="input pl-11 pr-11"
+                  :class="{ 'opacity-70 cursor-not-allowed': isLoggingIn }"
+                >
+                <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                  <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                  </svg>
+                </div>
+                <button
+                  type="button"
+                  @click="showPassword = !showPassword"
+                  class="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                  :aria-label="showPassword ? 'Hide password' : 'Show password'">
+                  <svg x-show="!showPassword" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+                  </svg>
+                  <svg x-show="showPassword" x-cloak class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"></path>
+                  </svg>
+                </button>
+              </div>
             </div>
+
+            <!-- Log In Submit Button -->
+            <button
+              type="submit"
+              class="btn btn-primary w-full py-3.5 text-base shadow-md font-semibold flex items-center justify-center gap-2"
+              :disabled="!isFormValid || isLoggingIn">
+              <span x-show="!isLoggingIn">Log in</span>
+              <span x-show="isLoggingIn" x-cloak class="flex items-center gap-2">
+                <svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+                Logging in...
+              </span>
+            </button>
+          </form>
+
+          <!-- =============================================================== -->
+          <!-- TAB 2: LOGIN WITH OTP                                           -->
+          <!-- =============================================================== -->
+          <div x-show="loginMode === 'otp'" x-cloak class="space-y-5">
+            <!-- Step A: Email -> Send OTP -->
+            <form x-show="!otpSent" @submit.prevent="handleSendLoginOtp" class="space-y-5">
+              <div class="space-y-1.5">
+                <label for="otp-login-email" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  Email
+                </label>
+                <div class="relative">
+                  <input
+                    id="otp-login-email"
+                    type="email"
+                    x-model="email"
+                    @input="errorMessage = ''"
+                    :disabled="isSendingOtp"
+                    placeholder="you@example.com"
+                    autocomplete="email"
+                    required
+                    class="input pl-11"
+                    :class="{ 'opacity-70 cursor-not-allowed': isSendingOtp }"
+                  >
+                  <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                    <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207"></path></svg>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                class="btn btn-primary w-full py-3.5 text-base shadow-md font-semibold flex items-center justify-center gap-2"
+                :disabled="!isEmailValid || isSendingOtp || resendCountdown > 0">
+                <span x-show="!isSendingOtp && resendCountdown === 0">Send OTP</span>
+                <span x-show="!isSendingOtp && resendCountdown > 0" x-cloak x-text="`Wait ${resendCountdown}s to resend`"></span>
+                <span x-show="isSendingOtp" x-cloak class="flex items-center gap-2">
+                  <svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+                  Sending OTP...
+                </span>
+              </button>
+            </form>
+
+            <!-- Step B: OTP Boxes -> Verify & Login -->
+            <form x-show="otpSent" x-cloak @submit.prevent="handleOtpLogin" class="space-y-5">
+              <div class="flex items-center justify-between text-xs bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 rounded-2xl px-3.5 py-2.5">
+                <span class="text-slate-600 dark:text-slate-300 truncate font-medium" x-text="email"></span>
+                <button
+                  type="button"
+                  @click="resetOtpStep"
+                  :disabled="isLoggingIn"
+                  class="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline shrink-0 ml-2">
+                  Change
+                </button>
+              </div>
+
+              <div class="space-y-2">
+                <label for="login-otp-0" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  Enter 6-digit login code
+                </label>
+                <div class="grid grid-cols-6 gap-2 sm:gap-2.5" @paste="handleOtpPaste($event)">
+                  <template x-for="(digit, idx) in otpDigits" :key="idx">
+                    <input
+                      :id="`login-otp-${idx}`"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="1"
+                      :autocomplete="idx === 0 ? 'one-time-code' : 'off'"
+                      :value="otpDigits[idx]"
+                      @input="handleOtpInput(idx, $event)"
+                      @keydown="handleOtpKeydown(idx, $event)"
+                      :disabled="isLoggingIn"
+                      :aria-label="`Login OTP digit ${idx + 1}`"
+                      class="w-full h-12 sm:h-14 text-center text-lg sm:text-xl font-heading font-bold rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-950/75 text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 outline-none transition-all shadow-xs"
+                      :class="{ 'opacity-65 cursor-not-allowed': isLoggingIn }"
+                    >
+                  </template>
+                </div>
+              </div>
+
+              <!-- 60s Resend Countdown -->
+              <div class="flex items-center justify-between text-xs sm:text-sm">
+                <span class="text-slate-500 dark:text-slate-400">
+                  Didn't receive the code?
+                </span>
+                <span x-show="resendCountdown > 0" class="font-semibold text-slate-600 dark:text-slate-300 tabular-nums" x-text="`Resend in ${resendCountdown}s`"></span>
+                <button
+                  x-show="resendCountdown === 0"
+                  x-cloak
+                  type="button"
+                  @click="handleResendLoginOtp"
+                  :disabled="isSendingOtp || isLoggingIn"
+                  class="inline-flex items-center gap-1.5 font-semibold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-60">
+                  <svg x-show="isSendingOtp" x-cloak class="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+                  <span x-text="isSendingOtp ? 'Sending...' : 'Resend OTP'"></span>
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                class="btn btn-primary w-full py-3.5 text-base shadow-md font-semibold flex items-center justify-center gap-2"
+                :disabled="!isOtpComplete || isLoggingIn">
+                <span x-show="!isLoggingIn">Verify &amp; Login</span>
+                <span x-show="isLoggingIn" x-cloak class="flex items-center gap-2">
+                  <svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+                  Verifying &amp; logging in...
+                </span>
+              </button>
+            </form>
           </div>
 
-          <!-- Log In Submit Button -->
-          <button 
-            type="submit" 
-            class="btn btn-primary w-full py-3.5 text-base shadow-md font-semibold flex items-center justify-center gap-2"
-            :disabled="!isFormValid || isLoggingIn">
-            <span x-show="!isLoggingIn">Log in</span>
-            <span x-show="isLoggingIn" x-cloak class="flex items-center gap-2">
-              <svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-              Logging in...
+          <!-- Divider -->
+          <div class="relative flex items-center justify-center">
+            <div class="border-t border-slate-200 dark:border-slate-800 w-full"></div>
+            <span class="bg-white dark:bg-slate-900 px-4 text-xs uppercase tracking-wider text-slate-400 font-medium absolute rounded-full">
+              or
             </span>
+          </div>
+
+          <!-- Continue with Google (Ghost Button) -->
+          <button
+            type="button"
+            @click="handleGoogleLogin"
+            class="btn btn-ghost w-full py-3 text-sm flex items-center justify-center gap-3">
+            <!-- Google 'G' Logo SVG -->
+            <svg class="w-4 h-4" viewBox="0 0 24 24">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+            </svg>
+            Continue with Google
           </button>
 
-        </form>
+          <!-- New Here? Sign up link -->
+          <p class="text-center text-sm text-slate-500 dark:text-slate-400">
+            New to JhoomRahi?
+            <a href="signup.html" class="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
+              Sign up with Email
+            </a>
+          </p>
 
-        <!-- Divider -->
-        <div class="relative flex items-center justify-center">
-          <div class="border-t border-slate-200 dark:border-slate-800 w-full"></div>
-          <span class="bg-white dark:bg-[#090d16] px-4 text-xs uppercase tracking-wider text-slate-400 font-medium absolute">
-            or
-          </span>
         </div>
-
-        <!-- Continue with Google (Ghost Button) -->
-        <button 
-          type="button" 
-          @click="handleGoogleLogin" 
-          class="btn btn-ghost w-full py-3 text-sm flex items-center justify-center gap-3">
-          <!-- Google 'G' Logo SVG -->
-          <svg class="w-4 h-4" viewBox="0 0 24 24">
-            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
-            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
-          </svg>
-          Continue with Google
-        </button>
-
-        <!-- New Here? Sign up link -->
-        <p class="text-center text-sm text-slate-500 dark:text-slate-400">
-          New to JhoomRahi? 
-          <a href="signup.html" class="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
-            Sign up with Email
-          </a>
-        </p>
 
       </div>
 
@@ -311,51 +458,110 @@
   <!-- Alpine Login Handler Component Script -->
   <script>
     /**
-     * Alpine.js login controller connected to POST /api/v1/auth/login (HttpOnly cookies)
+     * Alpine.js login controller supporting Password login and Email OTP login (HttpOnly cookies)
      */
     function loginHandler() {
       return {
+        loginMode: 'password',
         email: '',
         password: '',
         showPassword: false,
+        otpSent: false,
+        otpDigits: ['', '', '', '', '', ''],
+        resendCountdown: 0,
+        _resendTimer: null,
+        isSendingOtp: false,
         isLoggingIn: false,
         errorMessage: '',
 
-        /**
-         * Validates basic email format
-         * @param {string} val
-         * @returns {boolean}
-         */
-        isValidEmail(val) {
-          return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((val || '').trim());
+        get isEmailValid() {
+          return window.JhoomRahiOtp.isValidEmail(this.email);
         },
 
-        /**
-         * Computed check: returns true when email is valid and password is entered
-         */
         get isFormValid() {
-          return this.isValidEmail(this.email) && this.password.length >= 1;
+          return this.isEmailValid && this.password.length >= 1;
         },
 
-        /**
-         * Handles Google OAuth placeholder click
-         */
+        get otpCode() {
+          return this.otpDigits.join('');
+        },
+
+        get isOtpComplete() {
+          return /^\d{6}$/.test(this.otpCode);
+        },
+
+        switchMode(mode) {
+          if (this.isLoggingIn || this.isSendingOtp) return;
+          this.loginMode = mode;
+          this.errorMessage = '';
+        },
+
+        resetOtpStep() {
+          if (this.isLoggingIn) return;
+          this.otpSent = false;
+          this.errorMessage = '';
+        },
+
+        handleOtpInput(index, event) {
+          window.JhoomRahiOtp.handleInput(this, index, event, 'login-otp-');
+        },
+
+        handleOtpKeydown(index, event) {
+          window.JhoomRahiOtp.handleKeydown(this, index, event, 'login-otp-');
+        },
+
+        handleOtpPaste(event) {
+          window.JhoomRahiOtp.handlePaste(this, event, 'login-otp-');
+        },
+
         handleGoogleLogin() {
           if (typeof showToast === 'function') {
-            showToast("Google OAuth is not enabled yet. Please sign in with email and password.", "info");
+            showToast('Google OAuth is not enabled yet. Please sign in with email and password or OTP.', 'info');
           }
         },
 
-        /**
-         * Submits email & password to POST /api/v1/auth/login
-         */
-        async handleSubmit() {
-          if (!this.isFormValid || this.isLoggingIn) return;
+        async _requestLoginOtp(successToast) {
+          if (!this.isEmailValid || this.isSendingOtp || this.isLoggingIn || this.resendCountdown > 0) return;
+          this.errorMessage = '';
+          this.isSendingOtp = true;
+
+          try {
+            await sendOtp(this.email.trim(), 'login');
+            window.JhoomRahiOtp.clearDigits(this, 'login-otp-');
+            window.JhoomRahiOtp.startCountdown(this, 60);
+            this.otpSent = true;
+
+            if (typeof showToast === 'function') {
+              showToast(successToast, 'success');
+            }
+            window.JhoomRahiOtp.focusBox(0, 'login-otp-');
+          } catch (err) {
+            const msg = err?.isNetworkError
+              ? 'Unable to send OTP. Please check your connection and try again.'
+              : (err?.message || 'Failed to send OTP. Please try again.');
+            this.errorMessage = msg;
+            if (typeof showToast === 'function') {
+              showToast(msg, 'error');
+            }
+          } finally {
+            this.isSendingOtp = false;
+          }
+        },
+
+        handleSendLoginOtp() {
+          return this._requestLoginOtp('6-digit login code sent! Check your email.');
+        },
+
+        handleResendLoginOtp() {
+          return this._requestLoginOtp('A new login code has been sent.');
+        },
+
+        async _completeLogin(authPromise, fallbackErrMsg) {
           this.errorMessage = '';
           this.isLoggingIn = true;
 
           try {
-            const res = await loginUser(this.email.trim(), this.password);
+            const res = await authPromise();
             const user = res?.data?.user;
 
             if (typeof confetti === 'function') {
@@ -368,23 +574,39 @@
 
             if (typeof showToast === 'function') {
               const firstName = user?.name ? user.name.split(' ')[0] : 'back';
-              showToast(`Login successful! Welcome ${firstName}.`, "success");
+              showToast(`Login successful! Welcome ${firstName}.`, 'success');
             }
 
             setTimeout(() => {
-              window.location.href = "dashboard.html";
+              window.location.href = 'dashboard.html';
             }, 800);
           } catch (err) {
             const msg = err?.isNetworkError
-              ? "Failed to load data. Please try again."
-              : (err?.message || "Invalid email or password.");
+              ? 'Failed to connect to server. Please try again.'
+              : (err?.message || fallbackErrMsg);
             this.errorMessage = msg;
             if (typeof showToast === 'function') {
-              showToast(msg, "error");
+              showToast(msg, 'error');
             }
           } finally {
             this.isLoggingIn = false;
           }
+        },
+
+        handleSubmit() {
+          if (!this.isFormValid || this.isLoggingIn) return;
+          return this._completeLogin(
+            () => loginUser(this.email.trim(), this.password),
+            'Invalid email or password.'
+          );
+        },
+
+        handleOtpLogin() {
+          if (!this.isOtpComplete || this.isLoggingIn) return;
+          return this._completeLogin(
+            () => loginWithOtp(this.email.trim(), this.otpCode),
+            'Invalid or expired OTP code. Please try again.'
+          );
         }
       };
     }

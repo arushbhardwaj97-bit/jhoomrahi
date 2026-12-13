@@ -1108,6 +1108,129 @@ function initLucideIcons() {
 window.initLucideIcons = initLucideIcons;
 
 /* ========================================================================= */
+/* 8b. SHARED OTP INPUT & COUNTDOWN HELPERS                                  */
+/* ========================================================================= */
+
+/**
+ * Shared 6-digit OTP box input, paste, keyboard navigation, and resend timer helpers
+ * used by Alpine.js auth controllers in signup.html and login.html.
+ */
+const JhoomRahiOtp = {
+  isValidEmail(val) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(val || "").trim());
+  },
+
+  focusBox(index, prefix = "otp-digit-") {
+    setTimeout(() => {
+      const el = document.getElementById(`${prefix}${index}`);
+      if (el) {
+        el.focus();
+        if (typeof el.select === "function") el.select();
+      }
+    }, 20);
+  },
+
+  handleInput(ctx, index, event, prefix = "otp-digit-") {
+    ctx.errorMessage = "";
+    const raw = String(event.target.value || "").replace(/\D/g, "");
+
+    if (!raw) {
+      ctx.otpDigits[index] = "";
+      event.target.value = "";
+      return;
+    }
+
+    // Handle multi-digit browser/OS autofill into a single box
+    if (raw.length > 1) {
+      const chars = raw.slice(0, 6 - index).split("");
+      chars.forEach((ch, offset) => {
+        ctx.otpDigits[index + offset] = ch;
+        const targetEl = document.getElementById(`${prefix}${index + offset}`);
+        if (targetEl) targetEl.value = ch;
+      });
+      const nextIdx = Math.min(index + chars.length, 5);
+      this.focusBox(nextIdx, prefix);
+      return;
+    }
+
+    ctx.otpDigits[index] = raw;
+    event.target.value = raw;
+    if (index < 5) {
+      this.focusBox(index + 1, prefix);
+    }
+  },
+
+  handleKeydown(ctx, index, event, prefix = "otp-digit-") {
+    if (event.key === "Backspace") {
+      if (!ctx.otpDigits[index] && index > 0) {
+        event.preventDefault();
+        ctx.otpDigits[index - 1] = "";
+        const prevEl = document.getElementById(`${prefix}${index - 1}`);
+        if (prevEl) {
+          prevEl.value = "";
+          prevEl.focus();
+        }
+      }
+      return;
+    }
+
+    if (event.key === "ArrowLeft" && index > 0) {
+      event.preventDefault();
+      this.focusBox(index - 1, prefix);
+    } else if (event.key === "ArrowRight" && index < 5) {
+      event.preventDefault();
+      this.focusBox(index + 1, prefix);
+    }
+  },
+
+  handlePaste(ctx, event, prefix = "otp-digit-") {
+    const pasted = (event.clipboardData || window.clipboardData)?.getData("text") || "";
+    const digits = pasted.replace(/\D/g, "").slice(0, 6);
+    if (!digits) return;
+
+    event.preventDefault();
+    ctx.errorMessage = "";
+    for (let i = 0; i < 6; i++) {
+      const ch = digits[i] || "";
+      ctx.otpDigits[i] = ch;
+      const box = document.getElementById(`${prefix}${i}`);
+      if (box) box.value = ch;
+    }
+    this.focusBox(Math.min(digits.length, 6) - 1, prefix);
+  },
+
+  clearDigits(ctx, prefix = "otp-digit-") {
+    ctx.otpDigits = ["", "", "", "", "", ""];
+    for (let i = 0; i < 6; i++) {
+      const box = document.getElementById(`${prefix}${i}`);
+      if (box) box.value = "";
+    }
+  },
+
+  startCountdown(ctx, seconds = 60) {
+    this.stopCountdown(ctx);
+    ctx.resendCountdown = seconds;
+    ctx._resendTimer = setInterval(() => {
+      if (ctx.resendCountdown > 1) {
+        ctx.resendCountdown -= 1;
+      } else {
+        this.stopCountdown(ctx);
+      }
+    }, 1000);
+  },
+
+  stopCountdown(ctx) {
+    if (ctx._resendTimer) {
+      clearInterval(ctx._resendTimer);
+      ctx._resendTimer = null;
+    }
+    ctx.resendCountdown = 0;
+  }
+};
+
+window.JhoomRahiOtp = JhoomRahiOtp;
+
+/* ========================================================================= */
 /* 8. GLOBAL DOM INITIALIZATION                                              */
 /* ========================================================================= */
 

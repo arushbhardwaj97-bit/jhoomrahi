@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <!--
-  JhoomRahi — Phase 1 Member Signup
+  JhoomRahi — Phase 1 Member Signup (Multi-Step Email OTP Verification)
   Target Audience: Students & Young Professionals across India
   Tech Stack: HTML5, Plain CSS, Tailwind CDN, Alpine.js, Lucide Icons
-  Auth Method: Email & Password with HttpOnly JWT cookies (POST /api/v1/auth/register)
+  Auth Method: Email OTP verification + Registration with HttpOnly JWT cookies
 -->
 <html lang="en">
 <head>
@@ -54,6 +54,7 @@
   <!-- Design System & Animations CSS -->
   <link rel="stylesheet" href="assets/css/style.css">
   <link rel="stylesheet" href="assets/css/animations.css">
+  <style>[x-cloak] { display: none !important; }</style>
 
   <!-- Alpine.js CDN -->
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -152,20 +153,39 @@
       </div>
 
       <!-- Main Registration Form Container -->
-      <div class="max-w-md w-full mx-auto my-auto space-y-6">
-        
-        <!-- Header -->
-        <div class="space-y-2">
-          <h1 class="font-heading font-bold text-3xl sm:text-4xl text-slate-900 dark:text-white tracking-tight">
-            Create your account
-          </h1>
-          <p class="text-slate-500 dark:text-slate-400 text-sm sm:text-base">
-            Join JhoomRahi in seconds with your email and password.
-          </p>
-        </div>
+      <div class="max-w-md w-full mx-auto my-auto space-y-6 relative">
+        <div class="ambient-glow ambient-glow-indigo -top-12 -right-12 w-56 h-56 opacity-40"></div>
 
-        <!-- Signup Form -->
-        <form @submit.prevent="handleSubmit" class="space-y-4">
+        <!-- Glassmorphism Card -->
+        <div class="relative z-10 rounded-3xl bg-white/85 dark:bg-slate-900/75 backdrop-blur-xl border border-slate-200/85 dark:border-slate-800/85 p-6 sm:p-8 shadow-xl shadow-slate-900/5 dark:shadow-black/40 space-y-6">
+
+          <!-- Header & Step Progress -->
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60">
+                <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                <span x-text="`Step ${step} of 3`"></span>
+              </span>
+              <div class="flex items-center gap-1.5" aria-hidden="true">
+                <span class="h-1.5 rounded-full transition-all duration-300" :class="step >= 1 ? 'w-6 bg-indigo-600' : 'w-2 bg-slate-200 dark:bg-slate-700'"></span>
+                <span class="h-1.5 rounded-full transition-all duration-300" :class="step >= 2 ? 'w-6 bg-indigo-600' : 'w-2 bg-slate-200 dark:bg-slate-700'"></span>
+                <span class="h-1.5 rounded-full transition-all duration-300" :class="step >= 3 ? 'w-6 bg-lime-500' : 'w-2 bg-slate-200 dark:bg-slate-700'"></span>
+              </div>
+            </div>
+
+            <h1 class="font-heading font-bold text-3xl sm:text-4xl text-slate-900 dark:text-white tracking-tight">
+              <span x-show="step === 1">Create your account</span>
+              <span x-show="step === 2" x-cloak>Verify your email</span>
+              <span x-show="step === 3" x-cloak>Complete profile</span>
+            </h1>
+            <p class="text-slate-500 dark:text-slate-400 text-sm">
+              <span x-show="step === 1">Enter your email address to receive a 6-digit verification code.</span>
+              <span x-show="step === 2" x-cloak>
+                We sent a 6-digit code to <strong class="text-slate-800 dark:text-slate-200" x-text="email"></strong>.
+              </span>
+              <span x-show="step === 3" x-cloak>Email verified! Add your details to join JhoomRahi.</span>
+            </p>
+          </div>
 
           <!-- Inline Error Alert -->
           <div
@@ -173,172 +193,273 @@
             x-transition
             x-cloak
             role="alert"
-            class="flex items-start gap-2.5 p-3.5 rounded-2xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-medium">
+            class="flex items-start gap-2.5 p-3.5 rounded-2xl border border-rose-200 dark:border-rose-800/60 bg-rose-50/90 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-medium">
             <svg class="w-4 h-4 mt-0.5 shrink-0 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
             </svg>
             <span x-text="errorMessage"></span>
           </div>
 
-          <!-- Full Name -->
-          <div class="space-y-1.5">
-            <label for="signup-name" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
-              Full Name
-            </label>
-            <div class="relative">
-              <input 
-                id="signup-name" 
-                type="text" 
-                x-model="name" 
-                @input="errorMessage = ''"
-                :disabled="isSubmitting"
-                placeholder="e.g. Tanvi Sharma" 
-                autocomplete="name"
-                minlength="2"
-                maxlength="80"
-                required 
-                class="input pl-11"
-                :class="{ 'opacity-70 cursor-not-allowed': isSubmitting }"
-              >
-              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
-                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
-                </svg>
-              </div>
-            </div>
-          </div>
-
-          <!-- Email -->
-          <div class="space-y-1.5">
-            <label for="signup-email" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
-              Email
-            </label>
-            <div class="relative">
-              <input 
-                id="signup-email" 
-                type="email" 
-                x-model="email" 
-                @input="errorMessage = ''"
-                :disabled="isSubmitting"
-                placeholder="ananya.iyer@gmail.com" 
-                autocomplete="email"
-                required 
-                class="input pl-11"
-                :class="{ 'opacity-70 cursor-not-allowed': isSubmitting }"
-              >
-              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
-                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207"></path>
-                </svg>
-              </div>
-            </div>
-          </div>
-
-          <!-- Password -->
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between">
-              <label for="signup-password" class="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                Password
+          <!-- =============================================================== -->
+          <!-- STEP 1: EMAIL INPUT -> SEND OTP                                 -->
+          <!-- =============================================================== -->
+          <form x-show="step === 1" @submit.prevent="handleSendOtp" class="space-y-4">
+            <div class="space-y-1.5">
+              <label for="signup-email" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                Email Address
               </label>
-              <span class="text-xs text-slate-500 dark:text-slate-400">
-                At least 8 characters
-              </span>
-            </div>
-            <div class="relative">
-              <input
-                id="signup-password"
-                :type="showPassword ? 'text' : 'password'"
-                x-model="password"
-                @input="errorMessage = ''"
-                :disabled="isSubmitting"
-                placeholder="Create a strong password"
-                autocomplete="new-password"
-                minlength="8"
-                maxlength="128"
-                required
-                class="input pl-11 pr-11"
-                :class="{ 'opacity-70 cursor-not-allowed': isSubmitting }"
-              >
-              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
-                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
-                </svg>
+              <div class="relative">
+                <input
+                  id="signup-email"
+                  type="email"
+                  x-model="email"
+                  @input="errorMessage = ''"
+                  :disabled="isSendingOtp"
+                  placeholder="ananya.iyer@gmail.com"
+                  autocomplete="email"
+                  required
+                  class="input pl-11"
+                  :class="{ 'opacity-70 cursor-not-allowed': isSendingOtp }"
+                >
+                <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                  <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207"></path>
+                  </svg>
+                </div>
               </div>
+            </div>
+
+            <button
+              type="submit"
+              class="btn btn-primary w-full py-3.5 text-base shadow-md font-semibold flex items-center justify-center gap-2"
+              :disabled="!isEmailValid || isSendingOtp || resendCountdown > 0">
+              <span x-show="!isSendingOtp && resendCountdown === 0">Send OTP</span>
+              <span x-show="!isSendingOtp && resendCountdown > 0" x-cloak x-text="`Wait ${resendCountdown}s to resend`"></span>
+              <span x-show="isSendingOtp" x-cloak class="flex items-center gap-2">
+                <svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+                Sending OTP...
+              </span>
+            </button>
+          </form>
+
+          <!-- =============================================================== -->
+          <!-- STEP 2: 6-DIGIT OTP BOXES -> VERIFY                             -->
+          <!-- =============================================================== -->
+          <form x-show="step === 2" x-cloak @submit.prevent="handleVerifyOtp" class="space-y-5">
+            <div class="flex items-center justify-between text-xs bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 rounded-2xl px-3.5 py-2.5">
+              <span class="text-slate-600 dark:text-slate-300 truncate font-medium" x-text="email"></span>
               <button
                 type="button"
-                @click="showPassword = !showPassword"
-                class="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
-                :aria-label="showPassword ? 'Hide password' : 'Show password'">
-                <svg x-show="!showPassword" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
-                </svg>
-                <svg x-show="showPassword" x-cloak class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"></path>
-                </svg>
+                @click="goBackToEmail"
+                :disabled="isVerifyingOtp"
+                class="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline shrink-0 ml-2">
+                Change
               </button>
             </div>
-          </div>
 
-          <!-- Role & City Grid -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <!-- Role Selection -->
-            <div class="space-y-1.5">
-              <label for="role-select" class="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                Primary Role
+            <div class="space-y-2">
+              <label for="signup-otp-0" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                Enter 6-digit verification code
               </label>
-              <select 
-                id="role-select" 
-                x-model="role"
-                :disabled="isSubmitting"
-                class="input cursor-pointer"
-                :class="{ 'opacity-70 cursor-not-allowed': isSubmitting }">
-                <option value="STUDENT">Student</option>
-                <option value="PROFESSIONAL">Working Professional</option>
-                <option value="OWNER">PG / Property Owner</option>
-              </select>
-            </div>
-
-            <!-- City Selection -->
-            <div class="space-y-1.5">
-              <label for="city-select" class="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                City <span class="text-xs font-normal text-slate-400">(Optional)</span>
-              </label>
-              <select 
-                id="city-select" 
-                x-model="city"
-                :disabled="isSubmitting"
-                class="input cursor-pointer"
-                :class="{ 'opacity-70 cursor-not-allowed': isSubmitting }">
-                <option value="">Select an Indian city</option>
-                <template x-for="c in cities" :key="c">
-                  <option :value="c" x-text="c"></option>
+              <div class="grid grid-cols-6 gap-2 sm:gap-2.5" @paste="handleOtpPaste($event)">
+                <template x-for="(digit, idx) in otpDigits" :key="idx">
+                  <input
+                    :id="`signup-otp-${idx}`"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="1"
+                    :autocomplete="idx === 0 ? 'one-time-code' : 'off'"
+                    :value="otpDigits[idx]"
+                    @input="handleOtpInput(idx, $event)"
+                    @keydown="handleOtpKeydown(idx, $event)"
+                    :disabled="isVerifyingOtp"
+                    :aria-label="`OTP digit ${idx + 1}`"
+                    class="w-full h-12 sm:h-14 text-center text-lg sm:text-xl font-heading font-bold rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-950/75 text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 outline-none transition-all shadow-xs"
+                    :class="{ 'opacity-65 cursor-not-allowed': isVerifyingOtp }"
+                  >
                 </template>
-              </select>
+              </div>
             </div>
-          </div>
 
-          <!-- Submit Button -->
-          <button 
-            type="submit" 
-            class="btn btn-primary w-full py-3.5 text-base shadow-md font-semibold flex items-center justify-center gap-2 mt-2"
-            :disabled="!isFormValid || isSubmitting">
-            <span x-show="!isSubmitting">Create account</span>
-            <span x-show="isSubmitting" x-cloak class="flex items-center gap-2">
-              <svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-              Creating account...
-            </span>
-          </button>
+            <!-- 60s Resend Countdown -->
+            <div class="flex items-center justify-between text-xs sm:text-sm">
+              <span class="text-slate-500 dark:text-slate-400">
+                Didn't receive the code?
+              </span>
+              <span x-show="resendCountdown > 0" class="font-semibold text-slate-600 dark:text-slate-300 tabular-nums" x-text="`Resend in ${resendCountdown}s`"></span>
+              <button
+                x-show="resendCountdown === 0"
+                x-cloak
+                type="button"
+                @click="handleResendOtp"
+                :disabled="isSendingOtp || isVerifyingOtp"
+                class="inline-flex items-center gap-1.5 font-semibold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-60">
+                <svg x-show="isSendingOtp" x-cloak class="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+                <span x-text="isSendingOtp ? 'Sending...' : 'Resend OTP'"></span>
+              </button>
+            </div>
 
-        </form>
+            <button
+              type="submit"
+              class="btn btn-primary w-full py-3.5 text-base shadow-md font-semibold flex items-center justify-center gap-2"
+              :disabled="!isOtpComplete || isVerifyingOtp">
+              <span x-show="!isVerifyingOtp">Verify</span>
+              <span x-show="isVerifyingOtp" x-cloak class="flex items-center gap-2">
+                <svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+                Verifying...
+              </span>
+            </button>
+          </form>
 
-        <!-- Log In Link -->
-        <p class="text-center text-sm text-slate-500 dark:text-slate-400 pt-2">
-          Already have an account? 
-          <a href="login.html" class="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
-            Log in here
-          </a>
-        </p>
+          <!-- =============================================================== -->
+          <!-- STEP 3: REVEALED ONLY AFTER OTP VERIFICATION                    -->
+          <!-- =============================================================== -->
+          <template x-if="step === 3 && signupToken">
+            <form @submit.prevent="handleSubmit" class="space-y-4">
+              <!-- Verified Email Pill -->
+              <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300 text-xs font-medium">
+                <div class="flex items-center gap-2 min-w-0">
+                  <svg class="w-4 h-4 text-emerald-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                  </svg>
+                  <span class="truncate" x-text="email"></span>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-[10px] font-bold uppercase tracking-wider shrink-0">Verified</span>
+              </div>
+
+              <!-- Full Name -->
+              <div class="space-y-1.5">
+                <label for="signup-name" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  Full Name
+                </label>
+                <div class="relative">
+                  <input
+                    id="signup-name"
+                    type="text"
+                    x-model="name"
+                    @input="errorMessage = ''"
+                    :disabled="isSubmitting"
+                    placeholder="e.g. Tanvi Sharma"
+                    autocomplete="name"
+                    minlength="2"
+                    maxlength="80"
+                    required
+                    class="input pl-11"
+                    :class="{ 'opacity-70 cursor-not-allowed': isSubmitting }"
+                  >
+                  <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                    <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Password -->
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <label for="signup-password" class="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    Password
+                  </label>
+                  <span class="text-xs text-slate-500 dark:text-slate-400">
+                    At least 8 characters
+                  </span>
+                </div>
+                <div class="relative">
+                  <input
+                    id="signup-password"
+                    :type="showPassword ? 'text' : 'password'"
+                    x-model="password"
+                    @input="errorMessage = ''"
+                    :disabled="isSubmitting"
+                    placeholder="Create a strong password"
+                    autocomplete="new-password"
+                    minlength="8"
+                    maxlength="128"
+                    required
+                    class="input pl-11 pr-11"
+                    :class="{ 'opacity-70 cursor-not-allowed': isSubmitting }"
+                  >
+                  <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                    <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                    </svg>
+                  </div>
+                  <button
+                    type="button"
+                    @click="showPassword = !showPassword"
+                    class="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                    :aria-label="showPassword ? 'Hide password' : 'Show password'">
+                    <svg x-show="!showPassword" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+                    </svg>
+                    <svg x-show="showPassword" x-cloak class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"></path>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Role & City Grid -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="space-y-1.5">
+                  <label for="role-select" class="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    Primary Role
+                  </label>
+                  <select
+                    id="role-select"
+                    x-model="role"
+                    :disabled="isSubmitting"
+                    class="input cursor-pointer"
+                    :class="{ 'opacity-70 cursor-not-allowed': isSubmitting }">
+                    <option value="STUDENT">Student</option>
+                    <option value="PROFESSIONAL">Working Professional</option>
+                    <option value="OWNER">PG / Property Owner</option>
+                  </select>
+                </div>
+
+                <div class="space-y-1.5">
+                  <label for="city-select" class="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    City <span class="text-xs font-normal text-slate-400">(Optional)</span>
+                  </label>
+                  <select
+                    id="city-select"
+                    x-model="city"
+                    :disabled="isSubmitting"
+                    class="input cursor-pointer"
+                    :class="{ 'opacity-70 cursor-not-allowed': isSubmitting }">
+                    <option value="">Select an Indian city</option>
+                    <template x-for="c in cities" :key="c">
+                      <option :value="c" x-text="c"></option>
+                    </template>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Submit Button -->
+              <button
+                type="submit"
+                class="btn btn-primary w-full py-3.5 text-base shadow-md font-semibold flex items-center justify-center gap-2 mt-2"
+                :disabled="!isFormValid || isSubmitting">
+                <span x-show="!isSubmitting">Create account</span>
+                <span x-show="isSubmitting" x-cloak class="flex items-center gap-2">
+                  <svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+                  Creating account...
+                </span>
+              </button>
+            </form>
+          </template>
+
+          <!-- Log In Link -->
+          <p class="text-center text-sm text-slate-500 dark:text-slate-400 pt-1">
+            Already have an account?
+            <a href="login.html" class="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
+              Log in here
+            </a>
+          </p>
+
+        </div>
 
       </div>
 
@@ -360,16 +481,25 @@
   <!-- Alpine Signup Controller Script -->
   <script>
     /**
-     * Alpine.js signup controller connected to POST /api/v1/auth/register (HttpOnly cookies)
+     * Alpine.js multi-step signup controller:
+     * Step 1: Send OTP -> Step 2: Verify 6-digit OTP -> Step 3: Complete profile & register
      */
     function signupHandler() {
       return {
         cities: typeof CITIES !== 'undefined' ? CITIES : [
-          'Bengaluru', 'New Delhi', 'Pune', 'Mumbai', 'Hyderabad', 
+          'Bengaluru', 'New Delhi', 'Pune', 'Mumbai', 'Hyderabad',
           'Jaipur', 'Kota', 'Dehradun', 'Chennai', 'Kolkata'
         ],
-        name: '',
+        step: 1,
         email: '',
+        otpDigits: ['', '', '', '', '', ''],
+        signupToken: '',
+        resendCountdown: 0,
+        _resendTimer: null,
+        isSendingOtp: false,
+        isVerifyingOtp: false,
+
+        name: '',
         password: '',
         role: 'STUDENT',
         city: '',
@@ -377,31 +507,118 @@
         isSubmitting: false,
         errorMessage: '',
 
-        /**
-         * Validates basic email format
-         * @param {string} val
-         * @returns {boolean}
-         */
-        isValidEmail(val) {
-          return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((val || '').trim());
+        get isEmailValid() {
+          return window.JhoomRahiOtp.isValidEmail(this.email);
         },
 
-        /**
-         * Validates form against backend registerSchema constraints
-         */
+        get otpCode() {
+          return this.otpDigits.join('');
+        },
+
+        get isOtpComplete() {
+          return /^\d{6}$/.test(this.otpCode);
+        },
+
         get isFormValid() {
           const trimmedName = this.name.trim();
           return (
+            Boolean(this.signupToken) &&
             trimmedName.length >= 2 &&
             trimmedName.length <= 80 &&
-            this.isValidEmail(this.email) &&
+            this.isEmailValid &&
             this.password.length >= 8 &&
             this.password.length <= 128
           );
         },
 
+        handleOtpInput(index, event) {
+          window.JhoomRahiOtp.handleInput(this, index, event, 'signup-otp-');
+        },
+
+        handleOtpKeydown(index, event) {
+          window.JhoomRahiOtp.handleKeydown(this, index, event, 'signup-otp-');
+        },
+
+        handleOtpPaste(event) {
+          window.JhoomRahiOtp.handlePaste(this, event, 'signup-otp-');
+        },
+
+        goBackToEmail() {
+          if (this.isVerifyingOtp) return;
+          this.errorMessage = '';
+          this.step = 1;
+        },
+
+        async _requestOtp(successToast) {
+          if (!this.isEmailValid || this.isSendingOtp || this.isVerifyingOtp || this.resendCountdown > 0) return;
+          this.errorMessage = '';
+          this.isSendingOtp = true;
+
+          try {
+            await sendOtp(this.email.trim(), 'signup');
+            window.JhoomRahiOtp.clearDigits(this, 'signup-otp-');
+            window.JhoomRahiOtp.startCountdown(this, 60);
+            this.step = 2;
+
+            if (typeof showToast === 'function') {
+              showToast(successToast, 'success');
+            }
+            window.JhoomRahiOtp.focusBox(0, 'signup-otp-');
+          } catch (err) {
+            const msg = err?.isNetworkError
+              ? 'Unable to send OTP. Please check your connection and try again.'
+              : (err?.message || 'Failed to send OTP. Please try again.');
+            this.errorMessage = msg;
+            if (typeof showToast === 'function') {
+              showToast(msg, 'error');
+            }
+          } finally {
+            this.isSendingOtp = false;
+          }
+        },
+
+        handleSendOtp() {
+          return this._requestOtp('6-digit OTP sent! Check your email inbox.');
+        },
+
+        handleResendOtp() {
+          return this._requestOtp('A new verification code has been sent.');
+        },
+
+        async handleVerifyOtp() {
+          if (!this.isOtpComplete || this.isVerifyingOtp) return;
+          this.errorMessage = '';
+          this.isVerifyingOtp = true;
+
+          try {
+            const res = await verifyOtp(this.email.trim(), this.otpCode);
+            const token = res?.data?.signupToken;
+            if (!token) {
+              throw new Error('Verification succeeded but signup token was missing.');
+            }
+
+            this.signupToken = token;
+            window.JhoomRahiOtp.stopCountdown(this);
+            this.step = 3;
+
+            if (typeof showToast === 'function') {
+              showToast('Email verified! Complete your profile to finish signup.', 'success');
+            }
+          } catch (err) {
+            const msg = err?.isNetworkError
+              ? 'Unable to verify OTP. Please check your connection and try again.'
+              : (err?.message || 'Invalid or expired OTP code. Please try again.');
+            this.errorMessage = msg;
+            if (typeof showToast === 'function') {
+              showToast(msg, 'error');
+            }
+          } finally {
+            this.isVerifyingOtp = false;
+          }
+        },
+
         /**
-         * Submits registration payload to POST /api/v1/auth/register
+         * Submits final registration payload with signupToken to POST /api/v1/auth/register
          */
         async handleSubmit() {
           if (!this.isFormValid || this.isSubmitting) return;
@@ -413,6 +630,7 @@
             email: this.email.trim(),
             password: this.password,
             role: this.role || 'STUDENT',
+            signupToken: this.signupToken,
           };
 
           if (this.city && this.city.trim()) {
@@ -436,21 +654,21 @@
               showToast(
                 firstName
                   ? `Account created! Welcome to JhoomRahi, ${firstName}.`
-                  : "Account created successfully! Welcome to JhoomRahi.",
-                "success"
+                  : 'Account created successfully! Welcome to JhoomRahi.',
+                'success'
               );
             }
 
             setTimeout(() => {
-              window.location.href = "dashboard.html";
+              window.location.href = 'dashboard.html';
             }, 800);
           } catch (err) {
             const msg = err?.isNetworkError
-              ? "Unable to create account. Please check your connection and try again."
-              : (err?.message || "Unable to create account. Please try again.");
+              ? 'Unable to create account. Please check your connection and try again.'
+              : (err?.message || 'Unable to create account. Please try again.');
             this.errorMessage = msg;
             if (typeof showToast === 'function') {
-              showToast(msg, "error");
+              showToast(msg, 'error');
             }
           } finally {
             this.isSubmitting = false;

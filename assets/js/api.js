@@ -140,6 +140,8 @@ async function apiRequest(endpoint, options = {}) {
   const isAuthEndpoint =
     endpoint.startsWith("/auth/login") ||
     endpoint.startsWith("/auth/register") ||
+    endpoint.startsWith("/auth/send-otp") ||
+    endpoint.startsWith("/auth/verify-otp") ||
     endpoint.startsWith("/auth/refresh") ||
     endpoint.startsWith("/auth/logout");
 
@@ -202,7 +204,7 @@ async function loginUser(email, password) {
  *
  * @async
  * @function registerUser
- * @param {Object} userData - { name, email, password, role?, city?, avatar? }
+ * @param {Object} userData - { name, email, password, role?, city?, avatar?, signupToken? }
  * @returns {Promise<{success: boolean, message: string, data: {user: Object}}>}
  */
 async function registerUser(userData) {
@@ -211,6 +213,67 @@ async function registerUser(userData) {
     body: JSON.stringify(userData),
     silent: true,
     fallbackToast: "Unable to create account. Please try again.",
+  });
+}
+
+/**
+ * Sends a 6-digit OTP verification code to the given email address.
+ * Route: POST /api/v1/auth/send-otp
+ *
+ * @async
+ * @function sendOtp
+ * @param {string} email
+ * @param {"signup"|"login"} [purpose]
+ * @returns {Promise<{success: boolean, message: string, data: {email: string, expiresInSeconds: number}}>}
+ */
+async function sendOtp(email, purpose) {
+  const payload = { email };
+  if (purpose) {
+    payload.purpose = purpose;
+  }
+  return apiRequest("/auth/send-otp", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    silent: true,
+    fallbackToast: "Unable to send OTP. Please try again.",
+  });
+}
+
+/**
+ * Verifies a 6-digit signup OTP and returns a short-lived signupToken.
+ * Route: POST /api/v1/auth/verify-otp
+ *
+ * @async
+ * @function verifyOtp
+ * @param {string} email
+ * @param {string} otpCode
+ * @returns {Promise<{success: boolean, message: string, data: {email: string, signupToken: string}}>}
+ */
+async function verifyOtp(email, otpCode) {
+  return apiRequest("/auth/verify-otp", {
+    method: "POST",
+    body: JSON.stringify({ email, otpCode }),
+    silent: true,
+    fallbackToast: "Unable to verify OTP. Please try again.",
+  });
+}
+
+/**
+ * Authenticates an existing user with email and 6-digit OTP via HttpOnly cookies.
+ * Route: POST /api/v1/auth/login-otp
+ *
+ * @async
+ * @function loginWithOtp
+ * @param {string} email
+ * @param {string} otpCode
+ * @returns {Promise<{success: boolean, message: string, data: {user: Object}}>}
+ */
+async function loginWithOtp(email, otpCode) {
+  return apiRequest("/auth/login-otp", {
+    method: "POST",
+    body: JSON.stringify({ email, otpCode }),
+    silent: true,
+    fallbackToast: "Unable to sign in with OTP. Please try again.",
   });
 }
 
