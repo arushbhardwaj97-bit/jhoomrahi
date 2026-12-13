@@ -7,8 +7,8 @@
  */
 
 const USE_MOCK = false;
-const API_BASE_URL = "http://localhost:5000/api/v1";
-const SOCKET_BASE_URL = "http://localhost:5000";
+const API_BASE_URL = 'https://jhoomrahi-backend.onrender.com/api/v1';
+const SOCKET_BASE_URL = 'https://jhoomrahi-backend.onrender.com';
 const MOCK_LATENCY_MS = 60;
 
 /**
