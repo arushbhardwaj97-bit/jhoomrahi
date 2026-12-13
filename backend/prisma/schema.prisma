@@ -248,6 +248,7 @@ model Message {
   text      String
   type      MessageType   @default(TEXT)
   status    MessageStatus @default(SENT)
+  seenAt    DateTime?
   createdAt DateTime      @default(now())
 
   // Relations
@@ -257,6 +258,7 @@ model Message {
   sender   User   @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([chatId, createdAt])
+  @@index([chatId, senderId, seenAt])
   @@index([senderId])
 }
 

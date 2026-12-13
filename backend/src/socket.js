@@ -30,6 +30,15 @@ const socketSendMessageSchema = z
   .strict();
 
 /**
+ * Zod schema validating incoming `mark_seen` socket payloads.
+ */
+const socketMarkSeenSchema = z
+  .object({
+    chatId: z.string().uuid('Invalid chat ID format.'),
+  })
+  .strict();
+
+/**
  * Regex patterns for detecting phone numbers (PII) before persisting messages.
  * Targets 10-digit Indian mobile numbers (with optional +91/91/0 prefix and separators)
  * as well as standard 10-digit formatted phone numbers without flagging rent/dates.
@@ -368,6 +377,102 @@ const initSocket = (httpServer) => {
         userName: socket.user.name,
         isTyping: false,
       });
+    });
+
+    // 5. Real-time Message Seen Status (Read Receipts)
+    socket.on('mark_seen', async (payload = {}, ack) => {
+      const sendAck = typeof ack === 'function' ? ack : null;
+
+      try {
+        const normalizedPayload =
+          typeof payload === 'string' ? { chatId: payload } : payload;
+        const parsed = socketMarkSeenSchema.safeParse(normalizedPayload);
+
+        if (!parsed.success) {
+          const validationError = {
+            reason: 'VALIDATION_ERROR',
+            message: parsed.error.issues[0]?.message || 'Invalid mark_seen payload.',
+          };
+          socket.emit('socket_error', validationError);
+          if (sendAck) sendAck({ success: false, ...validationError });
+          return;
+        }
+
+        const { chatId } = parsed.data;
+
+        // Verify chat exists and reader is a participant (BOLA protection)
+        const chat = await prisma.chat.findUnique({
+          where: { id: chatId },
+          select: {
+            id: true,
+            participants: { select: { id: true } },
+          },
+        });
+
+        if (!chat) {
+          const notFoundError = { chatId, reason: 'NOT_FOUND', message: 'Chat not found.' };
+          if (sendAck) sendAck({ success: false, ...notFoundError });
+          return;
+        }
+
+        const participantIds = chat.participants.map((p) => p.id);
+        if (!participantIds.includes(userId)) {
+          const forbiddenError = {
+            chatId,
+            reason: 'FORBIDDEN',
+            message: 'Forbidden: You are not a participant in this chat.',
+          };
+          socket.emit('socket_error', forbiddenError);
+          if (sendAck) sendAck({ success: false, ...forbiddenError });
+          return;
+        }
+
+        ensureParticipantsInRoom(io, chatId, participantIds);
+
+        const seenAt = new Date();
+        const result = await prisma.message.updateMany({
+          where: {
+            chatId,
+            senderId: { not: userId },
+            seenAt: null,
+          },
+          data: {
+            seenAt,
+            status: 'READ',
+          },
+        });
+
+        if (result.count > 0) {
+          const seenPayload = {
+            chatId,
+            seenByUserId: userId,
+            seenAt: seenAt.toISOString(),
+            updatedCount: result.count,
+          };
+
+          // Emit to all other participants in the chat room (including the sender)
+          socket.to(chatId).emit('messages_seen', seenPayload);
+        }
+
+        if (sendAck) {
+          sendAck({
+            success: true,
+            data: {
+              chatId,
+              seenAt: seenAt.toISOString(),
+              updatedCount: result.count,
+            },
+          });
+        }
+      } catch (err) {
+        console.error(`[Socket] mark_seen error for user ${userId}:`, err);
+        const serverError = {
+          reason: 'SERVER_ERROR',
+          message: 'Failed to mark messages as seen.',
+        };
+        socket.emit('socket_error', serverError);
+        if (sendAck) sendAck({ success: false, ...serverError });
+      }
     });
 
     socket.on('disconnect', (reason) => {
