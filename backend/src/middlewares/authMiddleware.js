@@ -25,25 +25,36 @@ const LAST_ACTIVE_THROTTLE_MS = 60 * 1000;
  * @param {{ sub?: string, sessionId?: string }} decoded
  */
 const resolveAuthenticatedSession = async (decoded) => {
-  if (!decoded?.sub || !decoded?.sessionId) {
+  if (
+    !decoded?.sub ||
+    typeof decoded.sub !== 'string' ||
+    !decoded?.sessionId ||
+    typeof decoded.sessionId !== 'string'
+  ) {
     return null;
   }
 
-  const session = await prisma.session.findUnique({
-    where: { id: decoded.sessionId },
-    select: {
-      id: true,
-      userId: true,
-      lastActiveAt: true,
-      user: { select: SAFE_USER_SELECT },
-    },
-  });
+  let session;
+  try {
+    session = await prisma.session.findUnique({
+      where: { id: decoded.sessionId },
+      select: {
+        id: true,
+        userId: true,
+        lastActiveAt: true,
+        user: { select: SAFE_USER_SELECT },
+      },
+    });
+  } catch {
+    return null;
+  }
 
   if (!session || session.userId !== decoded.sub || !session.user) {
     return null;
   }
 
-  if (Date.now() - session.lastActiveAt.getTime() > LAST_ACTIVE_THROTTLE_MS) {
+  const lastActiveMs = session.lastActiveAt ? new Date(session.lastActiveAt).getTime() : 0;
+  if (Date.now() - lastActiveMs > LAST_ACTIVE_THROTTLE_MS) {
     prisma.session
       .update({
         where: { id: session.id },
@@ -66,7 +77,21 @@ const protect = asyncHandler(async (req, res, next) => {
     return next(new AppError('Authentication required. Please log in.', 401));
   }
 
-  const decoded = verifyAccessToken(token);
+  let decoded;
+  try {
+    decoded = verifyAccessToken(token);
+  } catch {
+    return next(
+      new AppError('Invalid or expired authentication token. Please log in again.', 401)
+    );
+  }
+
+  if (!decoded?.sessionId) {
+    return next(
+      new AppError('Session is invalid or missing. Please log in again.', 401)
+    );
+  }
+
   const resolved = await resolveAuthenticatedSession(decoded);
 
   if (!resolved) {

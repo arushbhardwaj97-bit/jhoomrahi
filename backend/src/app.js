@@ -20,18 +20,20 @@ const placeRoutes = require('./routes/placeRoutes');
 const app = express();
 
 // Respect X-Forwarded-* headers when deployed behind a reverse proxy (e.g., Render, Railway, Nginx)
-if (process.env.NODE_ENV === 'production') {
-  app.set('trust proxy', 1);
-}
+app.set('trust proxy', 1);
 
 // 1. Security HTTP Headers
 app.use(helmet());
 
 // 2. Strict CORS Whitelist
-const allowedOrigins = (process.env.CORS_ORIGIN || '')
+const envOrigins = (process.env.CORS_ORIGIN || '')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+
+const allowedOrigins = Array.from(
+  new Set(['https://jhoomrahi.vercel.app', ...envOrigins])
+);
 
 app.use(
   cors({

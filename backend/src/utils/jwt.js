@@ -144,12 +144,13 @@ const verifyPasswordResetToken = (token) => {
 };
 
 /**
- * Builds shared cookie flags enforcing HttpOnly, Secure in prod, and SameSite=Lax.
+ * Builds shared cookie flags enforcing HttpOnly, Secure, and SameSite=None
+ * so cross-domain HTTPS requests (Vercel frontend <-> Render backend) carry cookies.
  */
 const getBaseCookieOptions = () => ({
   httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax',
+  secure: true,
+  sameSite: 'none',
   path: '/',
 });
 

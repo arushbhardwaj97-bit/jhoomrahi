@@ -28,10 +28,9 @@ const extractClientMeta = (req) => {
     typeof req.get === 'function' ? req.get('user-agent') : req.headers?.['user-agent'];
   const userAgent = rawUserAgent ? String(rawUserAgent).slice(0, 512) : null;
 
-  const forwarded = req.headers?.['x-forwarded-for'];
-  const forwardedIp = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : null;
-  const rawIp = req.ip || forwardedIp || req.socket?.remoteAddress || null;
-  const ipAddress = rawIp ? String(rawIp).replace(/^::ffff:/, '').slice(0, 64) : null;
+  const ip = req.ip || req.headers?.['x-forwarded-for'] || 'Unknown';
+  const normalizedIp = Array.isArray(ip) ? ip[0] : String(ip).split(',')[0].trim();
+  const ipAddress = normalizedIp.replace(/^::ffff:/, '').slice(0, 64) || 'Unknown';
 
   return { userAgent, ipAddress };
 };
