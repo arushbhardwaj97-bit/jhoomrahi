@@ -135,16 +135,12 @@
       </nav>
     </div>
 
-    <!-- Drawer Footer (Streak, Coins & Logout) -->
+    <!-- Drawer Footer (Streak & Logout) -->
     <div class="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
       <div class="flex items-center justify-between gap-2 px-1">
         <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold">
           <span>🔥</span>
-          <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
-        </div>
-        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold">
-          <span>🪙</span>
-          <span x-text="coinBalance + ' Coins'">0 Coins</span>
+          <span x-text="streakDays + ' Day Streak'">0 Day Streak</span>
         </div>
       </div>
       
@@ -173,12 +169,12 @@
     </div>
     <div class="flex items-center gap-2 shrink-0">
       <button 
-        @click="showCoinsToast()" 
+        @click="showStreakToast()" 
         type="button" 
-        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold"
-        aria-label="Coins">
-        <span>🪙</span>
-        <span x-text="coinBalance">0</span>
+        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold cursor-pointer"
+        aria-label="Daily Streak">
+        <span>🔥</span>
+        <span x-text="streakDays + ' Day Streak'">0 Day Streak</span>
       </button>
       <button type="button" data-theme-toggle class="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer" aria-label="Toggle theme">
         <i data-lucide="moon" class="w-4 h-4 hidden dark:block"></i>
@@ -253,21 +249,10 @@
           @click="showStreakToast()" 
           type="button" 
           class="pill bg-amber-50 dark:bg-amber-950/70 border border-amber-300/40 text-amber-700 dark:text-amber-300 font-bold text-xs py-1.5 px-3 hover:scale-105 active:scale-95 transition-all shadow-xs cursor-pointer"
-          title="Daily Streak — Click to see streak perks"
-          aria-label="View Daily Streak Perks">
+          title="Daily Streak — Message daily to keep your streak alive"
+          aria-label="View Daily Streak">
           <span class="animate-pulse">🔥</span>
-          <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
-        </button>
-
-        <!-- Coins / Rewards Balance Badge -->
-        <button 
-          @click="showCoinsToast()" 
-          type="button" 
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold hover:scale-105 active:scale-95 transition-all shadow-xs cursor-pointer"
-          title="Your JhoomCoins balance"
-          aria-label="View JhoomCoins Balance">
-          <span>🪙</span>
-          <span x-text="coinBalance + ' Coins'">0 Coins</span>
+          <span x-text="streakDays + ' Day Streak'">0 Day Streak</span>
         </button>
 
         <!-- Theme Toggle -->
@@ -323,14 +308,10 @@
               <span class="w-2 h-2 rounded-full bg-indigo-600 dark:bg-lime-400 animate-pulse"></span>
               <span x-text="(currentUser.city ? currentUser.city + ' Chapter • ' : '') + currentUser.role">Active Member</span>
             </div>
-            <!-- Mobile Visible Streak & Coins Badges -->
+            <!-- Mobile Visible Streak Badge -->
             <button @click="showStreakToast()" type="button" class="inline-flex md:hidden items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-400/30 text-xs font-bold active:scale-95 transition-transform cursor-pointer">
               <span>🔥</span>
-              <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
-            </button>
-            <button @click="showCoinsToast()" type="button" class="inline-flex md:hidden items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-400/30 text-xs font-bold active:scale-95 transition-transform cursor-pointer">
-              <span>🪙</span>
-              <span x-text="coinBalance + ' Coins'">0 Coins</span>
+              <span x-text="streakDays + ' Day Streak'">0 Day Streak</span>
             </button>
           </div>
           <h1 class="font-heading font-extrabold text-2xl sm:text-4xl text-slate-900 dark:text-white tracking-tight leading-tight">
@@ -619,7 +600,7 @@
   </footer>
 
   <!-- Scripts -->
-  <script src="http://localhost:5000/socket.io/socket.io.js"></script>
+  <script src="https://jhoomrahi-backend.onrender.com/socket.io/socket.io.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/api.js"></script>
   <script src="assets/js/animations.js"></script>

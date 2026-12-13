@@ -131,16 +131,12 @@
       </nav>
     </div>
 
-    <!-- Drawer Footer (Streak, Coins & Logout) -->
+    <!-- Drawer Footer (Streak & Logout) -->
     <div class="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
       <div class="flex items-center justify-between gap-2 px-1">
         <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold">
           <span>🔥</span>
-          <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
-        </div>
-        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold">
-          <span>🪙</span>
-          <span x-text="coinBalance + ' Coins'">0 Coins</span>
+          <span x-text="streakDays + ' Day Streak'">0 Day Streak</span>
         </div>
       </div>
       
@@ -239,21 +235,10 @@
           @click="showStreakToast()" 
           type="button" 
           class="pill bg-amber-50 dark:bg-amber-950/70 border border-amber-300/40 text-amber-700 dark:text-amber-300 font-bold text-xs py-1.5 px-3 hover:scale-105 active:scale-95 transition-all shadow-xs cursor-pointer"
-          title="Daily Streak — Click to see streak perks"
-          aria-label="View Daily Streak Perks">
+          title="Daily Streak — Message daily to keep your streak alive"
+          aria-label="View Daily Streak">
           <span class="animate-pulse">🔥</span>
-          <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
-        </button>
-
-        <!-- Coins Balance Badge -->
-        <button 
-          @click="showCoinsToast()" 
-          type="button" 
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold hover:scale-105 active:scale-95 transition-all shadow-xs cursor-pointer"
-          title="Your JhoomCoins balance"
-          aria-label="View JhoomCoins Balance">
-          <span>🪙</span>
-          <span x-text="coinBalance + ' Coins'">0 Coins</span>
+          <span x-text="streakDays + ' Day Streak'">0 Day Streak</span>
         </button>
 
         <!-- Theme Toggle -->
@@ -354,11 +339,7 @@
               </div>
               <div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/30 text-amber-700 dark:text-amber-300 text-xs font-bold">
                 <span>🔥</span>
-                <span x-text="streakDays + '-Day Streak'">0-Day Streak</span>
-              </div>
-              <div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-300/30 text-indigo-700 dark:text-indigo-300 text-xs font-bold">
-                <span>🪙</span>
-                <span x-text="coinBalance + ' Coins'">0 Coins</span>
+                <span x-text="streakDays + ' Day Streak'">0 Day Streak</span>
               </div>
             </div>
           </div>
@@ -1268,7 +1249,6 @@
           trustScore: 50
         },
         streakDays: 0,
-        coinBalance: 0,
         activities: [],
         roommateProfile: null,
         activeTab: "saved",
@@ -1332,6 +1312,7 @@
               isVerified: Boolean(authUser.isVerified),
               trustScore: typeof authUser.trustScore === "number" ? authUser.trustScore : 50
             };
+            this.streakDays = typeof authUser.streakCount === "number" ? authUser.streakCount : 0;
             document.title = `${fullName} — Member Profile | JhoomRahi`;
           }
 
@@ -1609,11 +1590,10 @@
         },
 
         showStreakToast() {
-          showToast(`🔥 ${this.streakDays}-Day Daily Login Streak active! +10 JhoomCoins daily reward.`, "success");
-        },
-
-        showCoinsToast() {
-          showToast(`🪙 JhoomCoins: ${this.coinBalance}. Redeem for PG deposit discounts and trip vouchers!`, "info");
+          const msg = this.streakDays > 0
+            ? `🔥 ${this.streakDays} Day Streak active! Message daily to keep your streak alive.`
+            : "🔥 Start a 1 Day Streak by sending your first message in Chat today!";
+          showToast(msg, "success");
         },
 
         get otherSessionsCount() {

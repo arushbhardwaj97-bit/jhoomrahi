@@ -61,6 +61,8 @@ model User {
   role       UserRole @default(STUDENT)
   isVerified Boolean  @default(false)
   trustScore Int      @default(50)
+  streakCount    Int       @default(0)
+  lastStreakDate DateTime?
   avatar     String?
   city       String?
   bio        String?

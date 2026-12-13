@@ -10,6 +10,8 @@ const SAFE_USER_SELECT = {
   role: true,
   isVerified: true,
   trustScore: true,
+  streakCount: true,
+  lastStreakDate: true,
   avatar: true,
   city: true,
   bio: true,

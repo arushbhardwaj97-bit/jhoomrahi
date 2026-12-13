@@ -146,11 +146,14 @@ const parseCookies = (cookieHeader) => {
 /**
  * Builds the CORS origin validator matching Express HTTP CORS configuration.
  */
-const getAllowedOrigins = () =>
-  (process.env.CORS_ORIGIN || '')
+const getAllowedOrigins = () => {
+  const envOrigins = (process.env.CORS_ORIGIN || '')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
+
+  return Array.from(new Set(['https://jhoomrahi.vercel.app', ...envOrigins]));
+};
 
 /**
  * Returns true if the given user currently has at least one active socket connection.
@@ -265,6 +268,80 @@ const disconnectUserSessions = (userId, options = {}) => {
   }
 };
 
+const getUtcDayStartMs = (dateInput) => {
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return null;
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+};
+
+/**
+ * Updates a sender's Snapchat-style daily messaging streak on `send_message`:
+ * - Same UTC day: do nothing
+ * - Yesterday: increment streakCount by 1 and update lastStreakDate
+ * - Older or null: reset streakCount to 1 and update lastStreakDate
+ *
+ * @param {string} userId
+ * @param {Date} [now=new Date()]
+ * @returns {Promise<{ updated: boolean, streakCount: number, lastStreakDate: Date|null }>}
+ */
+const updateUserMessagingStreak = async (userId, now = new Date()) => {
+  const userRecord = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { streakCount: true, lastStreakDate: true },
+  });
+
+  if (!userRecord) {
+    return { updated: false, streakCount: 0, lastStreakDate: null };
+  }
+
+  const currentCount = Number(userRecord.streakCount) || 0;
+  const todayStartMs = getUtcDayStartMs(now);
+  const lastStartMs = userRecord.lastStreakDate
+    ? getUtcDayStartMs(userRecord.lastStreakDate)
+    : null;
+
+  let nextStreakCount = currentCount;
+  let shouldUpdate = false;
+
+  if (lastStartMs === null) {
+    nextStreakCount = 1;
+    shouldUpdate = true;
+  } else {
+    const diffDays = Math.round((todayStartMs - lastStartMs) / 86400000);
+    if (diffDays === 1) {
+      nextStreakCount = currentCount + 1;
+      shouldUpdate = true;
+    } else if (diffDays > 1) {
+      nextStreakCount = 1;
+      shouldUpdate = true;
+    }
+    // diffDays <= 0 (today): do nothing
+  }
+
+  if (!shouldUpdate) {
+    return {
+      updated: false,
+      streakCount: currentCount,
+      lastStreakDate: userRecord.lastStreakDate,
+    };
+  }
+
+  const updatedUser = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      streakCount: nextStreakCount,
+      lastStreakDate: now,
+    },
+    select: { streakCount: true, lastStreakDate: true },
+  });
+
+  return {
+    updated: true,
+    streakCount: updatedUser.streakCount,
+    lastStreakDate: updatedUser.lastStreakDate,
+  };
+};
+
 /**
  * Clears active call tracking entries for a pair of users.
  * @param {string} userA
@@ -300,6 +377,7 @@ const initSocket = (httpServer) => {
       credentials: true,
       methods: ['GET', 'POST'],
     },
+    transports: ['websocket', 'polling'],
   });
 
   // 1. Socket Handshake Authentication Middleware (HttpOnly JWT Cookie)
@@ -448,9 +526,28 @@ const initSocket = (httpServer) => {
           }),
         ]);
 
+        // Update Snapchat-style daily messaging streak for sender
+        let streakCount = socket.user.streakCount ?? 0;
+        try {
+          const streakResult = await updateUserMessagingStreak(userId);
+          streakCount = streakResult.streakCount;
+          if (streakResult.updated) {
+            socket.user.streakCount = streakResult.streakCount;
+            socket.user.lastStreakDate = streakResult.lastStreakDate;
+            emitToUser(io, userId, 'streak_updated', {
+              streakCount: streakResult.streakCount,
+              lastStreakDate: streakResult.lastStreakDate
+                ? new Date(streakResult.lastStreakDate).toISOString()
+                : new Date().toISOString(),
+            });
+          }
+        } catch (streakErr) {
+          console.error(`[Socket] Failed to update streak for user ${userId}:`, streakErr.message);
+        }
+
         // Broadcast to all participants in the chat room
         io.to(chatId).emit('receive_message', newMessage);
-        if (sendAck) sendAck({ success: true, data: { message: newMessage } });
+        if (sendAck) sendAck({ success: true, data: { message: newMessage, streakCount } });
       } catch (err) {
         console.error(`[Socket] send_message error for user ${userId}:`, err);
         const serverError = {
@@ -876,4 +973,5 @@ module.exports = {
   isUserOnline,
   containsPhoneNumber,
   disconnectUserSessions,
+  updateUserMessagingStreak,
 };

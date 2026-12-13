@@ -12,6 +12,30 @@ const SOCKET_BASE_URL = 'https://jhoomrahi-backend.onrender.com';
 const MOCK_LATENCY_MS = 60;
 
 /**
+ * Creates a configured Socket.io client connected to SOCKET_BASE_URL with
+ * cross-origin HttpOnly cookies and automatic reconnection enabled.
+ *
+ * @function createChatSocket
+ * @param {Object} [options={}] - Optional Socket.io client overrides
+ * @returns {import('socket.io-client').Socket|null}
+ */
+function createChatSocket(options = {}) {
+  if (typeof io !== "function") return null;
+  return io(SOCKET_BASE_URL, {
+    withCredentials: true,
+    transports: ["websocket", "polling"],
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 5000,
+    ...options,
+  });
+}
+window.SOCKET_BASE_URL = SOCKET_BASE_URL;
+window.createChatSocket = createChatSocket;
+window.trySilentRefresh = trySilentRefresh;
+
+/**
  * Simulates network request latency before resolving provided mock payload.
  * Retained for optional offline/mock fallback when USE_MOCK is toggled to true.
  *

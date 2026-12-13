@@ -94,7 +94,7 @@ function triggerMaskedCallBridge(contactName = "User") {
 
 /**
  * Alpine.js state controller for the main user dashboard (dashboard.html).
- * Manages user profile hydration, gamified streak badges, coin rewards, dynamic time-of-day
+ * Manages user profile hydration, gamified streak badges, dynamic time-of-day
  * greeting, metric counters, and personalized recommendations across the three core pillars.
  *
  * @function dashboardApp
@@ -116,7 +116,6 @@ function dashboardApp() {
     isLoadingDashboard: true,
     dashboardError: "",
     streakDays: 0,
-    coinBalance: 0,
     greeting: "Good evening",
     timeOfDayIcon: "sun",
     stats: {
@@ -134,13 +133,10 @@ function dashboardApp() {
 
     showStreakToast() {
       if (typeof showToast === "function") {
-        showToast("Come back tomorrow to keep your streak alive and earn 50 coins! 🔥", "warning");
-      }
-    },
-
-    showCoinsToast() {
-      if (typeof showToast === "function") {
-        showToast(`You have ${this.coinBalance} JhoomCoins! Redeem for rent discounts & travel perks 🪙`, "info");
+        const msg = this.streakDays > 0
+          ? `🔥 ${this.streakDays} Day Streak active! Message a friend daily to keep your streak alive.`
+          : "🔥 Start a 1 Day Streak by sending your first message in Chat today!";
+        showToast(msg, "warning");
       }
     },
 
@@ -202,6 +198,7 @@ function dashboardApp() {
             profileCompletion: authUser.city && authUser.bio ? 85 : 50
           };
           this.stats.trustScore = trust;
+          this.streakDays = typeof authUser.streakCount === "number" ? authUser.streakCount : 0;
         }
 
         if (authUser && typeof getSavedPGs === "function") {
@@ -292,6 +289,10 @@ function chatApp() {
     socket: null,
     socketConnected: false,
     _hadConnectionError: false,
+    _wasDisconnected: false,
+    _sessionRevoked: false,
+    _isRefreshingSocketToken: false,
+    _reconnectTimer: null,
     isSendingMessage: false,
     isLoadingChats: true,
     chatsError: "",
@@ -344,10 +345,6 @@ function chatApp() {
     // Phase 6 Media & Emoji Picker state
     showMediaPicker: false,
     activePickerTab: "emojis", // 'emojis' | 'stickers' | 'gifs'
-
-    // Phase 6 Retention metrics
-    streakDays: 3,
-    coinBalance: 120,
 
     // Curated standard unicode emojis
     emojiList: [
@@ -433,25 +430,91 @@ function chatApp() {
       if (window.lucide) window.lucide.createIcons();
     },
 
+    clearSocketDisconnectedToasts() {
+      if (typeof dismissToast === "function") {
+        dismissToast("socket-disconnected");
+        dismissToast(null, "Real-time chat is disconnected");
+        dismissToast(null, "Real-time chat connection failed");
+        dismissToast(null, "Failed to connect to real-time chat");
+        dismissToast(null, "Real-time server disconnected");
+      }
+    },
+
+    async reconnectSocket() {
+      if (!this.socket || this.socket.connected || this._sessionRevoked) return;
+
+      if (!this._isRefreshingSocketToken && typeof trySilentRefresh === "function") {
+        this._isRefreshingSocketToken = true;
+        try {
+          await trySilentRefresh();
+        } catch (e) {
+          // Ignore refresh failures and still attempt reconnect
+        } finally {
+          this._isRefreshingSocketToken = false;
+        }
+      }
+
+      if (this.socket && !this.socket.connected && !this._sessionRevoked) {
+        this.socket.connect();
+      }
+    },
+
     initSocket() {
       if (this.socket) return;
 
       if (typeof io !== "function") {
         if (typeof showToast === "function") {
-          showToast("Real-time chat client failed to load. Please ensure the backend is running.", "error");
+          showToast("Real-time chat client failed to load. Please ensure the backend is running.", "error", {
+            key: "socket-disconnected",
+          });
         }
         return;
       }
 
-      const socket = io("http://localhost:5000", { withCredentials: true });
+      const socket =
+        typeof createChatSocket === "function"
+          ? createChatSocket()
+          : io(
+              typeof SOCKET_BASE_URL !== "undefined"
+                ? SOCKET_BASE_URL
+                : "https://jhoomrahi-backend.onrender.com",
+              {
+                withCredentials: true,
+                transports: ["websocket", "polling"],
+                reconnection: true,
+                reconnectionAttempts: Infinity,
+                reconnectionDelay: 1000,
+                reconnectionDelayMax: 5000,
+              }
+            );
+      if (!socket) return;
       this.socket = socket;
+
+      if (!this._networkListenersBound) {
+        this._networkListenersBound = true;
+        window.addEventListener("online", () => {
+          this.reconnectSocket();
+        });
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") {
+            this.reconnectSocket();
+          }
+        });
+      }
 
       socket.on("connect", () => {
         this.socketConnected = true;
-        if (this._hadConnectionError) {
+        if (this._reconnectTimer) {
+          clearTimeout(this._reconnectTimer);
+          this._reconnectTimer = null;
+        }
+        this.clearSocketDisconnectedToasts();
+
+        if (this._hadConnectionError || this._wasDisconnected) {
           this._hadConnectionError = false;
+          this._wasDisconnected = false;
           if (typeof showToast === "function") {
-            showToast("Connected to real-time chat!", "success");
+            showToast("Connected to real-time chat!", "success", { key: "socket-reconnected" });
           }
         }
         if (this.activeChatId && this.isChatCurrentlyOpen(this.activeChatId)) {
@@ -459,19 +522,56 @@ function chatApp() {
         }
       });
 
-      socket.on("connect_error", (err) => {
+      socket.on("connect_error", async (err) => {
         this.socketConnected = false;
+        this._wasDisconnected = true;
+
+        const errMessage = String(err?.message || "");
+        if (
+          !this._isRefreshingSocketToken &&
+          !this._sessionRevoked &&
+          /expired|authentication|token/i.test(errMessage) &&
+          typeof trySilentRefresh === "function"
+        ) {
+          this._isRefreshingSocketToken = true;
+          try {
+            const refreshed = await trySilentRefresh();
+            if (refreshed && this.socket && !this.socket.connected) {
+              this.socket.connect();
+              return;
+            }
+          } finally {
+            this._isRefreshingSocketToken = false;
+          }
+        }
+
         if (!this._hadConnectionError && typeof showToast === "function") {
           const msg = err?.message
             ? `Real-time chat connection failed: ${err.message}`
-            : "Failed to connect to real-time chat server.";
-          showToast(msg, "error");
+            : "Real-time chat is disconnected. Reconnecting...";
+          showToast(msg, "error", { key: "socket-disconnected", persist: true });
         }
         this._hadConnectionError = true;
       });
 
-      socket.on("disconnect", () => {
+      socket.on("disconnect", (reason) => {
         this.socketConnected = false;
+        this._wasDisconnected = true;
+
+        if (!this._sessionRevoked && reason !== "io client disconnect") {
+          if (typeof showToast === "function") {
+            showToast("Real-time chat is disconnected. Reconnecting...", "error", {
+              key: "socket-disconnected",
+              persist: true,
+            });
+          }
+          if (reason === "io server disconnect" && !this._reconnectTimer) {
+            this._reconnectTimer = setTimeout(() => {
+              this._reconnectTimer = null;
+              this.reconnectSocket();
+            }, 1500);
+          }
+        }
       });
 
       socket.on("socket_error", (payload) => {
@@ -532,6 +632,7 @@ function chatApp() {
       });
 
       socket.on("session_revoked", (payload) => {
+        this._sessionRevoked = true;
         if (typeof showToast === "function") {
           showToast(
             payload?.message || "Your session was logged out from another device.",
@@ -860,37 +961,6 @@ function chatApp() {
       });
     },
 
-    showStreakToast() {
-      if (typeof showToast === "function") {
-        showToast("Come back tomorrow to keep your streak alive and earn 50 coins! 🔥", "warning");
-      }
-    },
-
-    showCoinsToast() {
-      if (typeof showToast === "function") {
-        showToast("You have 120 JhoomCoins! Redeem for rent discounts & travel perks 🪙", "info");
-      }
-    },
-
-    triggerReferralShare() {
-      if (typeof confetti === "function") {
-        confetti({
-          particleCount: 75,
-          spread: 70,
-          origin: { y: 0.65 },
-          colors: ["#6366f1", "#a3e635", "#fb7185", "#f59e0b"]
-        });
-      }
-      const code = (window.__currentUser?.name || "JHOOM").split(/\s+/)[0].toUpperCase() + "100";
-      const referralUrl = `https://jhoomrahi.com/join?ref=${encodeURIComponent(code)}`;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(referralUrl).catch(() => {});
-      }
-      if (typeof showToast === "function") {
-        showToast("Referral link copied! Share with friends to earn 100 Coins each 🪙", "success");
-      }
-    },
-
     openActionMenu(msgId) {
       this.activeActionMenuMsgId = msgId;
     },
@@ -1041,8 +1111,13 @@ function chatApp() {
       if (!chatId || !cleanText) return;
 
       if (!this.socket || !this.socket.connected) {
+        this._wasDisconnected = true;
+        this.reconnectSocket();
         if (typeof showToast === "function") {
-          showToast("Real-time chat is disconnected. Please wait or refresh.", "error");
+          showToast("Real-time chat is disconnected. Reconnecting...", "error", {
+            key: "socket-disconnected",
+            persist: true,
+          });
         }
         return;
       }
@@ -1430,8 +1505,13 @@ function chatApp() {
       }
 
       if (!this.socket || !this.socket.connected) {
+        this._wasDisconnected = true;
+        this.reconnectSocket();
         if (typeof showToast === "function") {
-          showToast("Real-time server disconnected. Please wait or refresh.", "error");
+          showToast("Real-time server disconnected. Reconnecting...", "error", {
+            key: "socket-disconnected",
+            persist: true,
+          });
         }
         return;
       }

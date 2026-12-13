@@ -940,14 +940,38 @@ function initCounters() {
 /* ========================================================================= */
 
 /**
+ * Dismisses floating toasts matching a key or text substring.
+ *
+ * @function dismissToast
+ * @param {string} [key] - Optional data-toast-key identifier
+ * @param {string} [textMatch] - Optional case-insensitive text substring to match
+ * @returns {void}
+ */
+function dismissToast(key, textMatch) {
+  const toastContainer = document.getElementById("toast-container");
+  if (!toastContainer) return;
+
+  Array.from(toastContainer.children).forEach((el) => {
+    const matchesKey = key && el.dataset && el.dataset.toastKey === key;
+    const matchesText =
+      textMatch &&
+      (el.textContent || "").toLowerCase().includes(String(textMatch).toLowerCase());
+    if (matchesKey || matchesText) {
+      el.remove();
+    }
+  });
+}
+
+/**
  * Renders an accessible floating toast notification at bottom-right.
  *
  * @function showToast
  * @param {string} msg - Message copy to display
  * @param {"info" | "success" | "warning" | "error"} [type="info"] - Visual tone category
- * @returns {void}
+ * @param {{ key?: string, persist?: boolean, duration?: number }} [options={}] - Optional toast behavior
+ * @returns {HTMLElement}
  */
-function showToast(msg, type = "info") {
+function showToast(msg, type = "info", options = {}) {
   let toastContainer = document.getElementById("toast-container");
   if (!toastContainer) {
     toastContainer = document.createElement("div");
@@ -956,8 +980,15 @@ function showToast(msg, type = "info") {
     document.body.appendChild(toastContainer);
   }
 
+  if (options && options.key) {
+    dismissToast(options.key);
+  }
+
   const toast = document.createElement("div");
   toast.className = "toast show pointer-events-auto flex items-center gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 px-4 py-3 rounded-2xl shadow-xl text-sm font-medium transition-all duration-300";
+  if (options && options.key) {
+    toast.dataset.toastKey = options.key;
+  }
   
   let iconHtml = `<svg class="w-5 h-5 text-indigo-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`;
   if (type === "success") {
@@ -977,15 +1008,22 @@ function showToast(msg, type = "info") {
   toast.appendChild(msgSpan);
   toastContainer.appendChild(toast);
 
-  setTimeout(() => {
-    toast.classList.remove("show");
-    toast.classList.add("opacity-0", "translate-y-4");
-    setTimeout(() => toast.remove(), 350);
-  }, 3200);
+  if (!options?.persist) {
+    const duration = typeof options?.duration === "number" ? options.duration : 3200;
+    setTimeout(() => {
+      if (!toast.isConnected) return;
+      toast.classList.remove("show");
+      toast.classList.add("opacity-0", "translate-y-4");
+      setTimeout(() => toast.remove(), 350);
+    }, duration);
+  }
+
+  return toast;
 }
 
 // Expose globally
 window.showToast = showToast;
+window.dismissToast = dismissToast;
 
 /* ========================================================================= */
 /* 7. SCROLL & NAVIGATION UTILITIES                                          */
