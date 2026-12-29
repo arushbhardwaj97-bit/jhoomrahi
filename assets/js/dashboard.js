@@ -2289,8 +2289,11 @@ function communityApp() {
           .filter(Boolean);
 
         if (this.communities.length > 0) {
+          const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+          const requestedId = urlParams ? urlParams.get("id") : null;
+          const hasRequested = requestedId && this.communities.some((c) => c.id === requestedId);
           const stillExists = this.activeCommunityId && this.communities.some((c) => c.id === this.activeCommunityId);
-          this.selectCommunity(stillExists ? this.activeCommunityId : this.communities[0].id);
+          this.selectCommunity(hasRequested ? requestedId : stillExists ? this.activeCommunityId : this.communities[0].id);
         } else {
           this.activeCommunityId = null;
           this.activeCommunity = null;

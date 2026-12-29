@@ -1660,6 +1660,33 @@ async function getAdminUsers(q = "") {
   return res?.data?.users || [];
 }
 
+/**
+ * Global full-text + fuzzy trigram search across Users, PGs, Roommates, Trips & Communities.
+ * Accepts an AbortSignal to cancel stale autocomplete requests.
+ *
+ * @async
+ * @function globalSearchApi
+ * @param {{ q: string, type?: string, page?: number, limit?: number }} params
+ * @param {{ signal?: AbortSignal }} [options={}]
+ * @returns {Promise<{ success: boolean, data: Object, pagination: Object }>}
+ */
+async function globalSearchApi(params = {}, options = {}) {
+  const qs = buildQueryString({
+    q: params.q,
+    type: params.type || undefined,
+    page: params.page || 1,
+    limit: Math.min(20, Math.max(1, Number(params.limit) || 20)),
+  });
+  return apiRequest(`/search${qs}`, {
+    method: "GET",
+    silent: true,
+    signal: options.signal,
+  });
+}
+if (typeof window !== "undefined") {
+  window.globalSearchApi = globalSearchApi;
+}
+
 async function updateAdminUserSafety(userId, payload) {
   return apiRequest(`/admin/users/${encodeURIComponent(userId)}/safety`, {
     method: "PATCH",

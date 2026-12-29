@@ -29,6 +29,7 @@ const placeRoutes = require('./routes/placeRoutes');
 const reportRoutes = require('./routes/reportRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const searchRoutes = require('./routes/searchRoutes');
 
 const app = express();
 
@@ -187,6 +188,7 @@ app.use('/api/v1/discover', placeRoutes);
 app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/notifications', notificationRoutes);
 app.use('/api/v1/admin', adminRoutes);
+app.use('/api/v1/search', searchRoutes);
 
 // 13. 404 & Error Handler
 app.use(notFound);
