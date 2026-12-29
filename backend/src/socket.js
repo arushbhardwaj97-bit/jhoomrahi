@@ -6,8 +6,45 @@ const { SAFE_USER_SELECT, resolveAuthenticatedSession } = require('./middlewares
 const { PUBLIC_USER_SELECT } = require('./utils/userSelect');
 const { containsPhoneNumber, enforceChatSafety } = require('./utils/chatSafety');
 const { isBlockedBetween } = require('./utils/blocks');
+const { logger } = require('./utils/logger');
+const { enqueueJob } = require('./utils/jobQueue');
 
 let ioInstance = null;
+let socketPubClient = null;
+let socketSubClient = null;
+
+/**
+ * Optionally attaches @socket.io/redis-adapter when REDIS_URL is set and package is installed.
+ * Gracefully falls back to single-instance in-memory adapter without crashing.
+ */
+const attachOptionalRedisAdapter = (io) => {
+  const redisUrl = (process.env.REDIS_URL || '').trim();
+  if (!redisUrl) return 'memory';
+
+  try {
+    const { createAdapter } = require('@socket.io/redis-adapter');
+    const Redis = require('ioredis');
+    socketPubClient = new Redis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 1 });
+    socketSubClient = socketPubClient.duplicate();
+    socketPubClient.on('error', (err) => logger.warn({ err: err.message }, 'Socket Redis pub error'));
+    socketSubClient.on('error', (err) => logger.warn({ err: err.message }, 'Socket Redis sub error'));
+    Promise.all([socketPubClient.connect(), socketSubClient.connect()])
+      .then(() => {
+        io.adapter(createAdapter(socketPubClient, socketSubClient));
+        logger.info('Socket.io Redis pub/sub adapter attached for horizontal scaling.');
+      })
+      .catch((err) => {
+        logger.warn({ err: err.message }, 'Socket Redis adapter connect failed; using memory adapter.');
+      });
+    return 'redis_pending';
+  } catch (err) {
+    logger.info(
+      { reason: err?.code === 'MODULE_NOT_FOUND' ? 'redis_adapter_not_installed' : err?.message },
+      'Socket.io running with single-instance adapter (install @socket.io/redis-adapter + REDIS_URL for multi-node).'
+    );
+    return 'memory';
+  }
+};
 
 /**
  * Tracks active socket IDs per authenticated user ID.
@@ -378,6 +415,8 @@ const initSocket = (httpServer) => {
     transports: ['websocket', 'polling'],
   });
 
+  attachOptionalRedisAdapter(io);
+
   // 1. Socket Handshake Authentication Middleware (HttpOnly JWT Cookie)
   io.use(async (socket, next) => {
     try {
@@ -584,6 +623,16 @@ const initSocket = (httpServer) => {
         // Broadcast to all participants in the chat room
         io.to(chatId).emit('receive_message', newMessage);
         if (sendAck) sendAck({ success: true, data: { message: newMessage, streakCount } });
+
+        // Non-blocking async audit scan via job queue (never delays message delivery)
+        if (type === 'TEXT') {
+          void enqueueJob('moderation.scan', {
+            userId,
+            chatId,
+            text,
+            actionTaken: 'ASYNC_AUDIT',
+          });
+        }
       } catch (err) {
         console.error(`[Socket] send_message error for user ${userId}:`, err);
         const serverError = {

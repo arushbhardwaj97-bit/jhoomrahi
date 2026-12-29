@@ -228,7 +228,9 @@
             <div x-show="tab === 'listings'" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <template x-for="pg in profile.ownedPGs" :key="pg.id">
                 <a :href="'stay/detail.html?id=' + encodeURIComponent(pg.id)" class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden hover:shadow-md transition-shadow">
-                  <img :src="(pg.images && pg.images[0]) || 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600'" class="w-full h-40 object-cover" :alt="pg.title" loading="lazy" decoding="async">
+                  <div class="aspect-card-media">
+                    <img :src="(pg.images && pg.images[0]) || 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600'" :alt="pg.title" loading="lazy" decoding="async">
+                  </div>
                   <div class="p-4 space-y-1">
                     <div class="flex items-center justify-between gap-2">
                       <span class="font-semibold text-sm truncate" x-text="pg.title"></span>
@@ -249,7 +251,9 @@
             <div x-show="tab === 'trips'" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <template x-for="trip in profile.hostedTrips" :key="trip.id">
                 <a :href="'travel/detail.html?id=' + encodeURIComponent(trip.id)" class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden hover:shadow-md transition-shadow">
-                  <img :src="trip.coverImage || 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=600'" class="w-full h-36 object-cover" :alt="trip.title" loading="lazy" decoding="async">
+                  <div class="aspect-card-media">
+                    <img :src="trip.coverImage || 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=600'" :alt="trip.title" loading="lazy" decoding="async">
+                  </div>
                   <div class="p-4 space-y-1">
                     <p class="font-semibold text-sm truncate" x-text="trip.title"></p>
                     <p class="text-xs text-slate-500" x-text="trip.destination"></p>
@@ -350,25 +354,35 @@
             const me = await fetchCurrentAuthUser();
             if (!me) { location.href = 'login.html?redirect=' + encodeURIComponent(location.href); return; }
           }
+          const targetObj = isHero ? this.profile : this.profile.connections.find(x => x.id === targetId);
+          const prevConn = targetObj ? JSON.parse(JSON.stringify(targetObj.connection || { state: 'none' })) : null;
+          // Optimistic UI update
+          if (targetObj) {
+            targetObj.connection = { connectionId: null, status: 'PENDING', state: 'pending_sent', direction: 'sent' };
+          }
           this.busy = true;
           try {
             const conn = await sendConnectionRequest(targetId);
-            if (isHero) {
-              this.profile.connection = { connectionId: conn?.id, status: 'PENDING', state: 'pending_sent', direction: 'sent' };
-            } else {
-              const p = this.profile.connections.find(x => x.id === targetId);
-              if (p) p.connection = { connectionId: conn?.id, status: 'PENDING', state: 'pending_sent', direction: 'sent' };
+            if (targetObj) {
+              targetObj.connection = { connectionId: conn?.id || null, status: 'PENDING', state: 'pending_sent', direction: 'sent' };
             }
             if (typeof showToast === 'function') showToast('Connection request sent!', 'success');
-          } catch (e) { /* toast handled */ }
-          finally { this.busy = false; this.$nextTick(() => window.lucide && lucide.createIcons()); }
+          } catch (e) {
+            // Rollback on failure
+            if (targetObj && prevConn) targetObj.connection = prevConn;
+            if (typeof showToast === 'function') showToast(e?.message || 'Could not send request. Reverted.', 'error');
+          } finally { this.busy = false; this.$nextTick(() => window.lucide && lucide.createIcons()); }
         },
         async cancelConnection(connId, isHero) {
+          const prevConn = isHero ? JSON.parse(JSON.stringify(this.profile.connection)) : null;
+          if (isHero) this.profile.connection = { connectionId: null, status: null, state: 'none', direction: null };
           this.busy = true;
           try {
             await deleteConnection(connId);
-            if (isHero) this.profile.connection = { connectionId: null, status: null, state: 'none', direction: null };
             if (typeof showToast === 'function') showToast('Request cancelled.', 'info');
+          } catch (e) {
+            if (isHero && prevConn) this.profile.connection = prevConn;
+            if (typeof showToast === 'function') showToast('Failed to cancel request. Reverted.', 'error');
           } finally { this.busy = false; }
         },
         async respondConnection(connId, status) {
@@ -382,15 +396,18 @@
         async startMessage(userId) {
           try {
             const chat = await createChat({ participantId: userId, contextTag: 'Direct Message' });
-            if (chat?.id) location.href = `chat.html?chatId=${encodeURIComponent(chat.id)}`;
+            if (chat?.id) location.href = `chat.html?id=${encodeURIComponent(chat.id)}`;
             else location.href = 'chat.html';
           } catch (e) { location.href = 'chat.html'; }
         },
         async toggleBlock() {
           const targetId = this.profile.user.id;
+          const prevBlocked = Boolean(this.profile.blockedByMe);
+          // Optimistic UI update
+          this.profile.blockedByMe = !prevBlocked;
           this.busy = true;
           try {
-            if (this.profile.blockedByMe) {
+            if (prevBlocked) {
               await unblockUser(targetId);
               if (typeof showToast === 'function') showToast('User unblocked.', 'success');
             } else {
@@ -398,6 +415,9 @@
               if (typeof showToast === 'function') showToast('User blocked.', 'info');
             }
             await this.load(targetId);
+          } catch (e) {
+            this.profile.blockedByMe = prevBlocked;
+            if (typeof showToast === 'function') showToast('Block action failed. Reverted.', 'error');
           } finally { this.busy = false; }
         },
         async sendReport() {

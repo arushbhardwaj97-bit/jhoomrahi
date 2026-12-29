@@ -13,6 +13,8 @@ const { requestIdMiddleware, httpLoggerMiddleware } = require('./utils/logger');
 const { metricsMiddleware, getMetricsSnapshot } = require('./utils/metrics');
 const { requestTimeoutMiddleware } = require('./utils/httpClient');
 const { getCacheStatus } = require('./utils/cache');
+const { getQueueStatus } = require('./utils/jobQueue');
+const { getAllCircuitBreakersStatus } = require('./utils/circuitBreaker');
 const prisma = require('./config/db');
 
 const authRoutes = require('./routes/authRoutes');
@@ -78,8 +80,10 @@ app.use(
       'X-CSRF-Token',
       'X-Requested-With',
       'X-Request-Id',
+      'Idempotency-Key',
+      'X-Idempotency-Key',
     ],
-    exposedHeaders: ['X-Request-Id', 'X-Response-Time', 'X-Cache'],
+    exposedHeaders: ['X-Request-Id', 'X-Response-Time', 'X-Cache', 'X-Idempotency-Replay'],
   })
 );
 
@@ -97,19 +101,23 @@ app.use(xssSanitizeMiddleware);
 // 10. CSRF Protection (Origin/Referer verification + double-submit / custom header)
 app.use('/api', csrfProtection);
 
-// 11. Health & Observability Endpoints
-app.get('/api/v1/health', (req, res) => {
+// 11. Health & Observability Endpoints (Load Balancer Liveness + Readiness Probes)
+const livenessHandler = (req, res) => {
   res.status(200).json({
     success: true,
     status: 'ok',
     environment: process.env.NODE_ENV || 'development',
+    instanceId: process.env.INSTANCE_ID || process.env.RENDER_INSTANCE_ID || String(process.pid),
+    stateless: true,
     uptimeSeconds: Math.round(process.uptime()),
     requestId: req.requestId,
     timestamp: new Date().toISOString(),
   });
-});
+};
+app.get('/api/v1/health', livenessHandler);
+app.get('/api/v1/health/live', livenessHandler);
 
-app.get('/api/v1/health/db', async (req, res) => {
+const readinessHandler = async (req, res) => {
   const startedAt = Date.now();
   let dbStatus = 'ok';
   let dbError = null;
@@ -129,26 +137,37 @@ app.get('/api/v1/health/db', async (req, res) => {
   }
 
   const cache = await getCacheStatus();
+  const queue = getQueueStatus();
+  const circuitBreakers = getAllCircuitBreakersStatus();
   const isHealthy = dbStatus === 'ok';
 
   return res.status(isHealthy ? 200 : 503).json({
     success: isHealthy,
     status: isHealthy ? 'ok' : 'degraded',
+    instanceId: process.env.INSTANCE_ID || process.env.RENDER_INSTANCE_ID || String(process.pid),
     db: {
       status: dbStatus,
       latencyMs: dbLatencyMs,
       ...(dbError ? { error: dbError } : {}),
     },
     cache,
+    queue,
+    circuitBreakers,
     timestamp: new Date().toISOString(),
   });
-});
+};
+app.get('/api/v1/health/db', readinessHandler);
+app.get('/api/v1/health/ready', readinessHandler);
 
 const metricsHandler = (req, res) => {
   const snapshot = getMetricsSnapshot();
   return res.status(200).json({
     success: true,
-    data: snapshot,
+    data: {
+      ...snapshot,
+      queue: getQueueStatus(),
+      circuitBreakers: getAllCircuitBreakersStatus(),
+    },
   });
 };
 

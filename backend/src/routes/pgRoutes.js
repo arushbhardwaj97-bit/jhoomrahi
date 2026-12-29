@@ -1,6 +1,7 @@
 const express = require('express');
 const validate = require('../middlewares/validate');
 const { searchLimiter, writeLimiter } = require('../middlewares/rateLimiters');
+const { idempotency } = require('../middlewares/idempotencyMiddleware');
 const {
   pgIdParamSchema,
   createPgSchema,
@@ -28,8 +29,8 @@ router.get('/mine', protect, getMyPGs);
 router.get('/saved', protect, getSavedPGs);
 router.get('/:id', validate(pgIdParamSchema, 'params'), getPGById);
 
-router.post('/', protect, writeLimiter, validate(createPgSchema), createPG);
-router.post('/:id/save', protect, writeLimiter, validate(pgIdParamSchema, 'params'), savePG);
+router.post('/', protect, writeLimiter, idempotency(), validate(createPgSchema), createPG);
+router.post('/:id/save', protect, writeLimiter, idempotency(), validate(pgIdParamSchema, 'params'), savePG);
 router.delete('/:id/save', protect, writeLimiter, validate(pgIdParamSchema, 'params'), unsavePG);
 router.put('/:id', protect, writeLimiter, validate(pgIdParamSchema, 'params'), validate(updatePgSchema), updatePG);
 router.delete('/:id', protect, writeLimiter, validate(pgIdParamSchema, 'params'), deletePG);

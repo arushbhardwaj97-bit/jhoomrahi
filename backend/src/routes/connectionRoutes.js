@@ -1,6 +1,7 @@
 const express = require('express');
 const validate = require('../middlewares/validate');
 const { connectLimiter } = require('../middlewares/rateLimiters');
+const { idempotency } = require('../middlewares/idempotencyMiddleware');
 const {
   connectionIdParamSchema,
   createConnectionSchema,
@@ -21,7 +22,7 @@ const router = express.Router();
 router.use(protect);
 
 router.get('/', validate(connectionQuerySchema, 'query'), getConnections);
-router.post('/', connectLimiter, validate(createConnectionSchema), sendConnectionRequest);
+router.post('/', connectLimiter, idempotency(), validate(createConnectionSchema), sendConnectionRequest);
 router.patch(
   '/:id',
   connectLimiter,

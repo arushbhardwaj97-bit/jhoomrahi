@@ -9,6 +9,7 @@ const app = require('./app');
 const prisma = require('./config/db');
 const { initSocket } = require('./socket');
 const { initRedis, closeRedis } = require('./utils/cache');
+const { initJobQueue, closeJobQueue } = require('./utils/jobQueue');
 const { logger, captureException } = require('./utils/logger');
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -47,6 +48,7 @@ const shutdown = async (signal, exitCode = 0) => {
     }
 
     await Promise.allSettled([
+      closeJobQueue(),
       closeRedis(),
       prisma.$disconnect(),
       shutdownTracing(),
@@ -82,8 +84,9 @@ const startServer = async () => {
     await prisma.$connect();
     logger.info('Connected to PostgreSQL via Prisma.');
 
-    // Optional Redis cache (gracefully skipped if REDIS_URL not set or unavailable)
+    // Optional Redis cache & background job queue (gracefully falls back when REDIS_URL unset/unavailable)
     initRedis();
+    initJobQueue();
 
     server = http.createServer(app);
     server.keepAliveTimeout = 65000;

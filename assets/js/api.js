@@ -212,11 +212,26 @@ async function trySilentRefresh() {
  * @param {boolean} [options._retried=false] - Internal flag preventing refresh loops
  * @returns {Promise<any>} Parsed JSON response body
  */
+/**
+ * Generates a unique idempotency key for safe retry/double-click protection.
+ * @returns {string}
+ */
+function createIdempotencyKey(prefix = "jr") {
+  const rand =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}-${rand}`;
+}
+window.createIdempotencyKey = createIdempotencyKey;
+
 async function apiRequest(endpoint, options = {}) {
   const {
     silent = false,
     fallbackToast = "Failed to load data. Please try again.",
     _retried = false,
+    idempotencyKey = null,
+    idempotent = false,
     headers: customHeaders = {},
     body,
     ...fetchOptions
@@ -232,6 +247,11 @@ async function apiRequest(endpoint, options = {}) {
     const csrfToken = getCsrfToken();
     if (csrfToken && !headers["X-CSRF-Token"]) {
       headers["X-CSRF-Token"] = csrfToken;
+    }
+    if (idempotencyKey && !headers["Idempotency-Key"]) {
+      headers["Idempotency-Key"] = String(idempotencyKey);
+    } else if (idempotent && !headers["Idempotency-Key"]) {
+      headers["Idempotency-Key"] = createIdempotencyKey(methodUpper.toLowerCase());
     }
   }
   if (body !== undefined && !(body instanceof FormData) && !headers["Content-Type"]) {
@@ -635,6 +655,7 @@ async function getPGById(id) {
 async function createPG(pgData) {
   const res = await apiRequest("/pgs", {
     method: "POST",
+    idempotent: true,
     body: JSON.stringify(pgData),
     fallbackToast: "Failed to publish listing. Please try again.",
   });
@@ -685,6 +706,7 @@ async function getSavedPGs() {
 async function savePG(id) {
   const res = await apiRequest(`/pgs/${encodeURIComponent(id)}/save`, {
     method: "POST",
+    idempotent: true,
     fallbackToast: "Failed to save listing. Please try again.",
   });
   return res?.data;
@@ -897,6 +919,7 @@ async function getTripById(id) {
 async function createTrip(tripData) {
   const res = await apiRequest("/trips", {
     method: "POST",
+    idempotent: true,
     body: JSON.stringify(tripData),
     fallbackToast: "Failed to create trip. Please try again.",
   });
@@ -950,6 +973,7 @@ async function deleteTrip(id) {
 async function joinTrip(id) {
   const res = await apiRequest(`/trips/${encodeURIComponent(id)}/join`, {
     method: "POST",
+    idempotent: true,
     fallbackToast: "Failed to join trip squad. Please try again.",
   });
   return res?.data?.trip || res?.data;
@@ -1239,6 +1263,7 @@ async function createCommunity(data) {
 async function joinCommunity(communityId) {
   const res = await apiRequest(`/communities/${encodeURIComponent(communityId)}/join`, {
     method: "POST",
+    idempotent: true,
     fallbackToast: "Failed to join community. Please try again.",
   });
   return res?.data?.community || res?.data;
@@ -1289,6 +1314,7 @@ async function toggleCommunityJoin(communityId, isCurrentlyJoined = false) {
 async function createCommunityPost(communityId, postObj) {
   const res = await apiRequest(`/communities/${encodeURIComponent(communityId)}/posts`, {
     method: "POST",
+    idempotent: true,
     body: JSON.stringify(postObj),
     fallbackToast: "Failed to publish post. Please try again.",
   });
@@ -1423,6 +1449,7 @@ async function getConnections(filters = {}) {
 async function sendConnectionRequest(receiverId) {
   const res = await apiRequest("/connections", {
     method: "POST",
+    idempotent: true,
     body: JSON.stringify({ receiverId }),
     fallbackToast: "Failed to send connection request. Please try again.",
   });

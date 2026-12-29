@@ -379,13 +379,26 @@ const searchLivePlaces = asyncHandler(async (req, res) => {
   }
 
   const places = await fetchPlacesFromGoogle({ textQuery: q, maxResultCount: 10 });
+  if (places === null) {
+    return res.status(200).json({
+      success: true,
+      data: {
+        liveAvailable: false,
+        fallbackReason: 'upstream_circuit_open',
+        dataSource: 'curated_seed',
+        isDemoData: true,
+        places: [],
+        message: 'Live Google Places API is temporarily unavailable; serving curated catalog fallback.',
+      },
+    });
+  }
   return res.status(200).json({
     success: true,
     data: {
       liveAvailable: true,
       dataSource: 'google_places',
       isDemoData: false,
-      places: places || [],
+      places,
     },
   });
 });

@@ -616,6 +616,9 @@ async function initNavbarAuth() {
   });
 
   initLucideIcons();
+  if (typeof initNotificationsBell === "function") {
+    initNotificationsBell(user);
+  }
 }
 window.initNavbarAuth = initNavbarAuth;
 
@@ -1298,3 +1301,384 @@ window.addEventListener("load", () => {
   if (typeof initFluxCards === "function") initFluxCards();
   if (typeof initMagneticButtons === "function") initMagneticButtons();
 });
+
+/* ========================================================================= */
+/* 9. PHASE 3: NOTIFICATIONS BELL + PANEL, OPTIMISTIC UI & SKELETON HELPERS  */
+/* ========================================================================= */
+
+const _notifState = {
+  open: false,
+  loading: false,
+  loaded: false,
+  items: [],
+  unreadCount: 0,
+  panels: [],
+  badges: [],
+  userId: null,
+};
+
+function formatRelativeTimeShort(dateInput) {
+  if (!dateInput) return "";
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return "";
+  const sec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  if (sec < 60) return "Just now";
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+  if (sec < 7 * 86400) return `${Math.floor(sec / 86400)}d ago`;
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+function getAppRelativeHref(rawLink) {
+  if (!rawLink || typeof rawLink !== "string") return "";
+  const trimmed = rawLink.trim();
+  if (/^https?:\/\//i.test(trimmed)) return "";
+  const clean = trimmed.replace(/^\/+/, "");
+  const path = window.location.pathname.toLowerCase().replace(/\\/g, "/");
+  const isSubdir = path.includes("/stay/") || path.includes("/travel/") || path.includes("/discover/");
+  return isSubdir ? `../${clean}` : clean;
+}
+
+function syncNotifBadges() {
+  const count = Math.max(0, Number(_notifState.unreadCount) || 0);
+  _notifState.badges.forEach((badge) => {
+    if (count > 0) {
+      badge.textContent = count > 99 ? "99+" : String(count);
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
+  });
+}
+
+function renderNotifPanelBody(panel) {
+  const listEl = panel.querySelector("[data-notif-list]");
+  const markAllBtn = panel.querySelector("[data-notif-mark-all]");
+  if (!listEl) return;
+
+  if (markAllBtn) {
+    markAllBtn.disabled = _notifState.unreadCount <= 0;
+  }
+
+  if (_notifState.loading && !_notifState.loaded) {
+    listEl.innerHTML = Array.from({ length: 3 })
+      .map(
+        () => `
+        <div class="p-3.5 border-b border-slate-100 dark:border-slate-800 flex items-start gap-3">
+          <div class="w-2.5 h-2.5 rounded-full skeleton mt-1.5 shrink-0"></div>
+          <div class="flex-1 space-y-2">
+            <div class="jr-skeleton-line skeleton w-2/3"></div>
+            <div class="jr-skeleton-line skeleton w-full"></div>
+          </div>
+        </div>`
+      )
+      .join("");
+    return;
+  }
+
+  if (!_notifState.items.length) {
+    listEl.innerHTML = `
+      <div class="p-8 text-center space-y-2">
+        <div class="w-11 h-11 mx-auto rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-lg">🔔</div>
+        <p class="font-heading font-bold text-sm text-slate-900 dark:text-white">All caught up</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Connection requests, trip joins, and safety alerts appear here.</p>
+      </div>
+    `;
+    return;
+  }
+
+  listEl.innerHTML = _notifState.items
+    .map((n) => {
+      const isUnread = !n.isRead;
+      const timeLabel = formatRelativeTimeShort(n.createdAt);
+      return `
+        <button type="button" class="jr-notif-item ${isUnread ? "unread" : ""}" data-notif-id="${escapeHtml(n.id)}" data-notif-link="${escapeHtml(n.link || "")}">
+          <span class="jr-notif-dot" style="opacity:${isUnread ? "1" : "0"};"></span>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-start justify-between gap-2">
+              <p class="text-xs font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(n.title || "Notification")}</p>
+              <span class="text-[10px] text-slate-400 shrink-0 tabular-nums">${escapeHtml(timeLabel)}</span>
+            </div>
+            <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">${escapeHtml(n.message || "")}</p>
+          </div>
+        </button>
+      `;
+    })
+    .join("");
+}
+
+function renderAllNotifPanels() {
+  syncNotifBadges();
+  _notifState.panels.forEach((p) => {
+    p.hidden = !_notifState.open;
+    renderNotifPanelBody(p);
+  });
+}
+
+async function fetchNotificationsState() {
+  if (typeof getNotifications !== "function" || !_notifState.userId) return;
+  _notifState.loading = true;
+  renderAllNotifPanels();
+  try {
+    const data = await getNotifications(false);
+    _notifState.items = Array.isArray(data?.notifications) ? data.notifications : [];
+    _notifState.unreadCount =
+      typeof data?.unreadCount === "number"
+        ? data.unreadCount
+        : _notifState.items.filter((x) => !x.isRead).length;
+    _notifState.loaded = true;
+  } catch {
+    _notifState.loaded = true;
+  } finally {
+    _notifState.loading = false;
+    renderAllNotifPanels();
+  }
+}
+
+async function optimisticMarkNotifRead(notifId, rawLink) {
+  const item = _notifState.items.find((n) => n.id === notifId);
+  const wasUnread = item && !item.isRead;
+  const prevUnreadCount = _notifState.unreadCount;
+
+  if (wasUnread) {
+    item.isRead = true;
+    _notifState.unreadCount = Math.max(0, _notifState.unreadCount - 1);
+    renderAllNotifPanels();
+  }
+
+  const targetHref = getAppRelativeHref(rawLink);
+  try {
+    if (wasUnread && typeof markNotificationRead === "function") {
+      await markNotificationRead(notifId);
+    }
+    if (targetHref) {
+      window.location.href = targetHref;
+    }
+  } catch {
+    if (wasUnread && item) {
+      item.isRead = false;
+      _notifState.unreadCount = prevUnreadCount;
+      renderAllNotifPanels();
+    }
+    if (typeof showToast === "function") {
+      showToast("Could not update notification. Please retry.", "error");
+    }
+  }
+}
+
+async function optimisticMarkAllNotifsRead() {
+  if (_notifState.unreadCount <= 0) return;
+  const prevSnapshot = _notifState.items.map((n) => ({ id: n.id, isRead: n.isRead }));
+  const prevUnread = _notifState.unreadCount;
+
+  _notifState.items.forEach((n) => {
+    n.isRead = true;
+  });
+  _notifState.unreadCount = 0;
+  renderAllNotifPanels();
+
+  try {
+    if (typeof markAllNotificationsRead === "function") {
+      await markAllNotificationsRead();
+    }
+    if (typeof showToast === "function") {
+      showToast("All notifications marked as read.", "success");
+    }
+  } catch {
+    _notifState.items.forEach((n) => {
+      const prev = prevSnapshot.find((p) => p.id === n.id);
+      if (prev) n.isRead = prev.isRead;
+    });
+    _notifState.unreadCount = prevUnread;
+    renderAllNotifPanels();
+    if (typeof showToast === "function") {
+      showToast("Failed to mark notifications as read.", "error");
+    }
+  }
+}
+
+function createNotifWidget(isCompact = false) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "jr-notif-wrapper";
+  wrapper.setAttribute("data-jr-notif-mounted", "true");
+  wrapper.innerHTML = `
+    <button type="button" class="jr-notif-btn ${isCompact ? "is-compact" : ""}" data-notif-toggle aria-label="Notifications" aria-expanded="false" aria-haspopup="true">
+      <svg class="${isCompact ? "w-4 h-4" : "w-4 h-4 sm:w-[18px] sm:h-[18px]"}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+      </svg>
+      <span class="jr-notif-badge" data-notif-badge hidden>0</span>
+    </button>
+    <div class="jr-notif-panel" data-notif-panel role="dialog" aria-label="Notifications Panel" hidden>
+      <div class="jr-notif-header">
+        <div class="min-w-0">
+          <p class="font-heading font-bold text-sm text-slate-900 dark:text-white leading-none">Notifications</p>
+          <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Updates on requests, trips & safety</p>
+        </div>
+        <button type="button" data-notif-mark-all class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-40 cursor-pointer shrink-0">
+          Mark all read
+        </button>
+      </div>
+      <div class="jr-notif-list" data-notif-list></div>
+    </div>
+  `;
+
+  const toggleBtn = wrapper.querySelector("[data-notif-toggle]");
+  const panel = wrapper.querySelector("[data-notif-panel]");
+  const badge = wrapper.querySelector("[data-notif-badge]");
+  const markAllBtn = wrapper.querySelector("[data-notif-mark-all]");
+  const listEl = wrapper.querySelector("[data-notif-list]");
+
+  _notifState.panels.push(panel);
+  _notifState.badges.push(badge);
+
+  toggleBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    _notifState.open = !_notifState.open;
+    toggleBtn.setAttribute("aria-expanded", String(_notifState.open));
+    renderAllNotifPanels();
+    if (_notifState.open) {
+      fetchNotificationsState();
+    }
+  });
+
+  markAllBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    optimisticMarkAllNotifsRead();
+  });
+
+  listEl.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-notif-id]");
+    if (!btn) return;
+    e.stopPropagation();
+    optimisticMarkNotifRead(btn.getAttribute("data-notif-id"), btn.getAttribute("data-notif-link"));
+  });
+
+  return wrapper;
+}
+
+function initNotificationsBell(user) {
+  if (!user || !user.id) {
+    document.querySelectorAll("[data-jr-notif-mounted]").forEach((el) => el.remove());
+    _notifState.panels = [];
+    _notifState.badges = [];
+    _notifState.userId = null;
+    _notifState.open = false;
+    return;
+  }
+
+  // Avoid mounting on login/signup/forgot-password pages
+  const path = window.location.pathname.toLowerCase();
+  if (/(?:login|signup|forgot-password|admin)\.html$/i.test(path)) return;
+
+  _notifState.userId = user.id;
+
+  // Mount beside desktop auth slot
+  document.querySelectorAll("[data-nav-auth-slot]").forEach((slot) => {
+    const parent = slot.parentElement;
+    if (!parent || parent.querySelector("[data-jr-notif-mounted]")) return;
+    const widget = createNotifWidget(false);
+    parent.insertBefore(widget, slot);
+  });
+
+  // Mount inside compact mobile app header right controls
+  document.querySelectorAll("header.mobile-app-header").forEach((hdr) => {
+    if (hdr.querySelector("[data-jr-notif-mounted]")) return;
+    const rightGroup = hdr.lastElementChild;
+    if (rightGroup && rightGroup.tagName === "DIV") {
+      const widget = createNotifWidget(true);
+      rightGroup.insertBefore(widget, rightGroup.firstChild);
+    }
+  });
+
+  if (!_notifState._globalBound) {
+    _notifState._globalBound = true;
+    document.addEventListener("click", (e) => {
+      if (_notifState.open && !e.target.closest("[data-jr-notif-mounted]")) {
+        _notifState.open = false;
+        document.querySelectorAll("[data-notif-toggle]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+        renderAllNotifPanels();
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && _notifState.open) {
+        _notifState.open = false;
+        renderAllNotifPanels();
+      }
+    });
+  }
+
+  fetchNotificationsState();
+}
+window.initNotificationsBell = initNotificationsBell;
+
+/**
+ * Reusable Optimistic UI helper: applies change instantly, rolls back & shows toast on failure.
+ */
+async function runOptimisticAction({ apply, commit, rollback, successMessage, errorMessage }) {
+  if (typeof apply === "function") apply();
+  try {
+    const result = await commit();
+    if (successMessage && typeof showToast === "function") {
+      showToast(successMessage, "success");
+    }
+    return result;
+  } catch (err) {
+    if (typeof rollback === "function") rollback(err);
+    if (typeof showToast === "function") {
+      showToast(errorMessage || err?.message || "Action failed. Changes reverted.", "error");
+    }
+    throw err;
+  }
+}
+window.runOptimisticAction = runOptimisticAction;
+
+/**
+ * Reusable skeleton card grid markup generator (prevents blank screens & CLS).
+ */
+function renderCardSkeletons(count = 3) {
+  return Array.from({ length: count })
+    .map(
+      () => `
+      <div class="jr-skeleton-card" aria-hidden="true">
+        <div class="jr-skeleton-media skeleton"></div>
+        <div class="jr-skeleton-body">
+          <div class="jr-skeleton-line skeleton w-2/5"></div>
+          <div class="jr-skeleton-line skeleton w-4/5" style="height:0.95rem;"></div>
+          <div class="jr-skeleton-line skeleton w-3/5"></div>
+          <div class="flex items-center justify-between pt-2">
+            <div class="jr-skeleton-line skeleton w-20"></div>
+            <div class="jr-skeleton-line skeleton w-16" style="height:1.75rem;border-radius:0.75rem;"></div>
+          </div>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+window.renderCardSkeletons = renderCardSkeletons;
+
+/**
+ * Reusable empty state component with clear CTA.
+ */
+function renderEmptyState({
+  icon = "🔍",
+  title = "No results found",
+  message = "Try adjusting your filters or exploring another city.",
+  primaryLabel = "",
+  primaryHref = "",
+  primaryOnclick = "",
+} = {}) {
+  const ctaHtml = primaryLabel
+    ? primaryHref
+      ? `<a href="${escapeHtml(primaryHref)}" class="btn btn-primary text-xs py-2.5 px-5 rounded-xl mt-1">${escapeHtml(primaryLabel)}</a>`
+      : `<button type="button" ${primaryOnclick ? `onclick="${escapeHtml(primaryOnclick)}"` : ""} class="btn btn-primary text-xs py-2.5 px-5 rounded-xl mt-1">${escapeHtml(primaryLabel)}</button>`
+    : "";
+  return `
+    <div class="jr-empty-state col-span-full">
+      <div class="jr-empty-state-icon">${escapeHtml(icon)}</div>
+      <h4 class="font-heading font-bold text-base sm:text-lg text-slate-900 dark:text-white">${escapeHtml(title)}</h4>
+      <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md">${escapeHtml(message)}</p>
+      ${ctaHtml}
+    </div>
+  `;
+}
+window.renderEmptyState = renderEmptyState;

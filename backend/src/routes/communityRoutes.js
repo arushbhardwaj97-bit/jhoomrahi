@@ -1,6 +1,7 @@
 const express = require('express');
 const validate = require('../middlewares/validate');
 const { searchLimiter, writeLimiter } = require('../middlewares/rateLimiters');
+const { idempotency } = require('../middlewares/idempotencyMiddleware');
 const { protect } = require('../middlewares/authMiddleware');
 const {
   communityIdParamSchema,
@@ -32,11 +33,12 @@ router.get('/', searchLimiter, validate(communityQuerySchema, 'query'), getCommu
 router.get('/:id', validate(communityIdParamSchema, 'params'), getCommunityById);
 router.get('/:id/posts', searchLimiter, validate(communityIdParamSchema, 'params'), getCommunityPosts);
 
-router.post('/', protect, writeLimiter, validate(createCommunitySchema), createCommunity);
+router.post('/', protect, writeLimiter, idempotency(), validate(createCommunitySchema), createCommunity);
 router.post(
   '/:id/posts',
   protect,
   writeLimiter,
+  idempotency(),
   validate(communityIdParamSchema, 'params'),
   validate(createCommunityPostSchema),
   createCommunityPost
@@ -73,7 +75,7 @@ router.put(
 );
 router.delete('/:id', protect, writeLimiter, validate(communityIdParamSchema, 'params'), deleteCommunity);
 
-router.post('/:id/join', protect, writeLimiter, validate(communityIdParamSchema, 'params'), joinCommunity);
+router.post('/:id/join', protect, writeLimiter, idempotency(), validate(communityIdParamSchema, 'params'), joinCommunity);
 router.delete('/:id/leave', protect, writeLimiter, validate(communityIdParamSchema, 'params'), leaveCommunity);
 
 module.exports = router;

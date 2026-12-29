@@ -2,6 +2,8 @@ const crypto = require('crypto');
 const { Resend } = require('resend');
 const { hashPassword, verifyPassword } = require('../utils/password');
 const { retryWithBackoff } = require('../utils/httpClient');
+const { otpEmailBreaker } = require('../utils/circuitBreaker');
+const { enqueueJob } = require('../utils/jobQueue');
 const prisma = require('../config/db');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
@@ -95,18 +97,7 @@ const sendOtp = asyncHandler(async (req, res, next) => {
     },
   });
 
-  try {
-    const resend = getResendClient();
-    if (!resend) {
-      throw new Error('RESEND_API_KEY is not configured.');
-    }
-
-    const { error } = await retryWithBackoff(
-      () => resend.emails.send({
-        from: 'onboarding@resend.dev',
-        to: email,
-        subject: 'Your JhoomRahi Verification Code',
-        html: `
+  const emailHtml = `
           <div style="font-family: Inter, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px;">
             <h2 style="margin: 0 0 12px; color: #4f46e5;">JhoomRahi Verification</h2>
             <p style="color: #475569; font-size: 14px; line-height: 1.5;">
@@ -119,9 +110,43 @@ const sendOtp = asyncHandler(async (req, res, next) => {
               If you did not request this code, you can safely ignore this email.
             </p>
           </div>
-        `,
-      }),
-      { retries: 2, baseDelayMs: 200 }
+        `;
+
+  // Optional non-blocking queued email dispatch when QUEUE_ASYNC_OTP=true
+  if (process.env.QUEUE_ASYNC_OTP === 'true') {
+    await enqueueJob('otp.send', {
+      from: 'onboarding@resend.dev',
+      to: email,
+      subject: 'Your JhoomRahi Verification Code',
+      html: emailHtml,
+    });
+    return res.status(202).json({
+      success: true,
+      message: 'OTP queued for delivery to your email.',
+      data: {
+        email,
+        queued: true,
+        expiresInSeconds: OTP_EXPIRY_MS / 1000,
+      },
+    });
+  }
+
+  try {
+    const resend = getResendClient();
+    if (!resend) {
+      throw new Error('RESEND_API_KEY is not configured.');
+    }
+
+    const { error } = await otpEmailBreaker.execute(() =>
+      retryWithBackoff(
+        () => resend.emails.send({
+          from: 'onboarding@resend.dev',
+          to: email,
+          subject: 'Your JhoomRahi Verification Code',
+          html: emailHtml,
+        }),
+        { retries: 2, baseDelayMs: 200 }
+      )
     );
 
     if (error) {
@@ -130,8 +155,14 @@ const sendOtp = asyncHandler(async (req, res, next) => {
   } catch (mailErr) {
     console.error('[OTP] Resend email error:', mailErr);
     await prisma.otp.delete({ where: { id: createdOtp.id } }).catch(() => {});
+    const isCircuitOpen = mailErr?.code === 'CIRCUIT_OPEN';
     return next(
-      new AppError('Failed to send OTP email. Please try again in a moment.', 502)
+      new AppError(
+        isCircuitOpen
+          ? 'Email delivery service is temporarily paused. Please try again shortly.'
+          : 'Failed to send OTP email. Please try again in a moment.',
+        isCircuitOpen ? 503 : 502
+      )
     );
   }
 

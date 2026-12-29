@@ -811,6 +811,75 @@
         </div>
 
       </div>
+
+      <!-- Privacy Controls (wired to PUT /api/v1/users/me with optimistic toggles) -->
+      <div class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 shadow-md space-y-5" id="privacy-controls-card">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 class="font-heading font-bold text-lg text-slate-900 dark:text-white flex items-center gap-2">
+              <i data-lucide="lock" class="w-5 h-5 text-indigo-500"></i>
+              <span>Privacy Controls</span>
+            </h3>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+              Decide what other JhoomRahi members can see on your public profile. Changes save instantly.
+            </p>
+          </div>
+          <span x-show="privacySaving" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 shrink-0">Saving…</span>
+        </div>
+
+        <form @submit.prevent="savePrivacySettings()" class="divide-y divide-slate-100 dark:divide-slate-800">
+          <!-- Toggle: isPrivate -->
+          <div class="py-4 flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <p class="text-sm font-bold text-slate-900 dark:text-white">Private Profile</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Hide your bio, college, and saved activity from non-connections.</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="String(Boolean(privacyForm.isPrivate))"
+              aria-label="Toggle private profile"
+              @click="togglePrivacyField('isPrivate')"
+              class="jr-switch">
+              <span class="jr-switch-thumb"></span>
+            </button>
+          </div>
+
+          <!-- Toggle: showCity -->
+          <div class="py-4 flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <p class="text-sm font-bold text-slate-900 dark:text-white">Show My City</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Display your current city badge on your profile card and search results.</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="String(Boolean(privacyForm.showCity))"
+              aria-label="Toggle show city"
+              @click="togglePrivacyField('showCity')"
+              class="jr-switch">
+              <span class="jr-switch-thumb"></span>
+            </button>
+          </div>
+
+          <!-- Toggle: allowConnectionRequests -->
+          <div class="py-4 flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <p class="text-sm font-bold text-slate-900 dark:text-white">Allow Connection Requests</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Let roommates, hosts, and co-travelers send you a connection request.</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="String(Boolean(privacyForm.allowConnectionRequests))"
+              aria-label="Toggle allow connection requests"
+              @click="togglePrivacyField('allowConnectionRequests')"
+              class="jr-switch">
+              <span class="jr-switch-thumb"></span>
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
 
     <!-- ======================================================================= -->
@@ -1286,6 +1355,12 @@
         revokingSessionId: null,
         revokingAllSessions: false,
         openEditModal: false,
+        privacySaving: false,
+        privacyForm: {
+          isPrivate: false,
+          showCity: true,
+          allowConnectionRequests: true
+        },
         editForm: {
           name: "",
           role: "STUDENT",
@@ -1336,6 +1411,11 @@
               trustScore: typeof authUser.trustScore === "number" ? authUser.trustScore : 50
             };
             this.streakDays = typeof authUser.streakCount === "number" ? authUser.streakCount : 0;
+            this.privacyForm = {
+              isPrivate: Boolean(authUser.isPrivate),
+              showCity: authUser.showCity !== false,
+              allowConnectionRequests: authUser.allowConnectionRequests !== false
+            };
             document.title = `${fullName} — Member Profile | JhoomRahi`;
           }
 
@@ -1562,27 +1642,89 @@
         },
 
         async removeSavedPG(id) {
+          const prevIds = [...this.savedPGs];
+          const prevList = [...this.savedPGsList];
+          this.savedPGs = this.savedPGs.filter(x => x !== id);
+          this.savedPGsList = this.savedPGsList.filter(x => x.id !== id);
           try {
             if (typeof unsavePG === "function") {
               await unsavePG(id);
             }
-            this.savedPGs = this.savedPGs.filter(x => x !== id);
-            this.savedPGsList = this.savedPGsList.filter(x => x.id !== id);
             showToast("Removed listing from saved items", "info");
+          } catch (e) {
+            this.savedPGs = prevIds;
+            this.savedPGsList = prevList;
+            showToast("Failed to remove saved PG. Restored.", "error");
+          } finally {
             this.$nextTick(() => initLucideIcons());
-          } catch (e) {}
+          }
         },
 
         async leaveTrip(id) {
+          const prevIds = [...this.joinedTrips];
+          const prevList = [...this.joinedTripsList];
+          this.joinedTrips = this.joinedTrips.filter(x => x !== id);
+          this.joinedTripsList = this.joinedTripsList.filter(x => x.id !== id);
           try {
             if (typeof window.leaveTrip === "function") {
               await window.leaveTrip(id);
             }
-            this.joinedTrips = this.joinedTrips.filter(x => x !== id);
-            this.joinedTripsList = this.joinedTripsList.filter(x => x.id !== id);
             showToast("Left travel squad", "info");
+          } catch (e) {
+            this.joinedTrips = prevIds;
+            this.joinedTripsList = prevList;
+            showToast("Failed to leave trip. Restored.", "error");
+          } finally {
             this.$nextTick(() => initLucideIcons());
-          } catch (e) {}
+          }
+        },
+
+        async togglePrivacyField(field) {
+          if (!["isPrivate", "showCity", "allowConnectionRequests"].includes(field)) return;
+          const prev = Boolean(this.privacyForm[field]);
+          const next = !prev;
+          this.privacyForm[field] = next;
+          this.privacySaving = true;
+          try {
+            if (typeof updateMyProfile === "function") {
+              const updated = await updateMyProfile({ [field]: next });
+              if (updated && window.__currentUser) {
+                window.__currentUser = { ...window.__currentUser, ...updated };
+              }
+            }
+            if (typeof showToast === "function") {
+              showToast("Privacy setting updated.", "success");
+            }
+          } catch (err) {
+            this.privacyForm[field] = prev;
+            if (typeof showToast === "function") {
+              showToast(err?.message || "Could not update privacy setting. Reverted.", "error");
+            }
+          } finally {
+            this.privacySaving = false;
+          }
+        },
+
+        async savePrivacySettings() {
+          this.privacySaving = true;
+          try {
+            if (typeof updateMyProfile === "function") {
+              await updateMyProfile({
+                isPrivate: Boolean(this.privacyForm.isPrivate),
+                showCity: Boolean(this.privacyForm.showCity),
+                allowConnectionRequests: Boolean(this.privacyForm.allowConnectionRequests),
+              });
+            }
+            if (typeof showToast === "function") {
+              showToast("Privacy settings saved.", "success");
+            }
+          } catch (err) {
+            if (typeof showToast === "function") {
+              showToast(err?.message || "Failed to save privacy settings.", "error");
+            }
+          } finally {
+            this.privacySaving = false;
+          }
         },
 
         async handleAvatarUpload(event) {

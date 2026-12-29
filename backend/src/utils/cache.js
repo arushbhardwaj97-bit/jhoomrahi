@@ -220,6 +220,8 @@ const getCacheStatus = async () => {
 module.exports = {
   initRedis,
   closeRedis,
+  getActiveClient,
+  isClientReady,
   setRedisClientForTesting,
   cacheGet,
   cacheSet,

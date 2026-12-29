@@ -7,6 +7,7 @@
  */
 
 const { fetchWithRetry } = require('./httpClient');
+const { googlePlacesBreaker } = require('./circuitBreaker');
 
 const PLACES_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
 
@@ -42,25 +43,34 @@ async function fetchPlacesFromGoogle(params, fetchImpl = global.fetch) {
     };
   }
 
-  const response = await fetchWithRetry(
-    PLACES_SEARCH_URL,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': process.env.GOOGLE_MAPS_API_KEY.trim(),
-        'X-Goog-FieldMask':
-          'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel',
+  const response = await googlePlacesBreaker.execute(() =>
+    fetchWithRetry(
+      PLACES_SEARCH_URL,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': process.env.GOOGLE_MAPS_API_KEY.trim(),
+          'X-Goog-FieldMask':
+            'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel',
+        },
+        body: JSON.stringify(body),
       },
-      body: JSON.stringify(body),
-    },
+      {
+        timeoutMs: Number(process.env.GOOGLE_PLACES_TIMEOUT_MS) || 6000,
+        retries: 2,
+        baseDelayMs: 250,
+        fetchImpl,
+      }
+    ),
     {
-      timeoutMs: Number(process.env.GOOGLE_PLACES_TIMEOUT_MS) || 6000,
-      retries: 2,
-      baseDelayMs: 250,
-      fetchImpl,
+      fallback: () => null,
     }
   );
+
+  if (!response) {
+    return null;
+  }
 
   if (!response.ok) {
     throw new Error(`Google Places API returned status ${response.status}`);

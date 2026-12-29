@@ -735,7 +735,141 @@ function resetDiscoverFilters() {
  */
 async function initDiscoverCity() {
   setupCityLandingFilters();
-  await loadAndRenderCityHighlights();
+  await Promise.allSettled([
+    loadAndRenderCityCatalog(),
+    loadAndRenderCityHighlights(),
+  ]);
+}
+
+function escapeDiscoverHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function selectCityFromCatalog(cityName) {
+  DiscoverState.activeCity = cityName || "all";
+  document.querySelectorAll("[data-landing-city]").forEach((c) => {
+    const match = (c.getAttribute("data-landing-city") || "").toLowerCase() === DiscoverState.activeCity.toLowerCase();
+    c.classList.toggle("bg-indigo-600", match);
+    c.classList.toggle("text-white", match);
+    c.classList.toggle("shadow-sm", match);
+    c.classList.toggle("bg-white", !match);
+    c.classList.toggle("dark:bg-slate-900", !match);
+    c.classList.toggle("text-slate-600", !match);
+    c.classList.toggle("dark:text-slate-300", !match);
+  });
+  loadAndRenderCityHighlights();
+  const spotlight = document.getElementById("city-featured-spots-grid");
+  if (spotlight) spotlight.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+window.selectCityFromCatalog = selectCityFromCatalog;
+
+/**
+ * Loads live city catalog cards from GET /api/v1/discover/cities with provenance labels.
+ */
+async function loadAndRenderCityCatalog() {
+  const grid = document.getElementById("live-city-catalog-grid");
+  const sourcePill = document.getElementById("city-catalog-source-pill");
+  if (!grid) return;
+
+  if (typeof renderCardSkeletons === "function") {
+    grid.innerHTML = renderCardSkeletons(3);
+  }
+
+  try {
+    if (typeof getDiscoverCities !== "function") {
+      throw new Error("Discover cities API helper unavailable.");
+    }
+    const payload = await getDiscoverCities();
+    const cities = Array.isArray(payload?.cities) ? payload.cities : [];
+    const liveEnabled = Boolean(payload?.meta?.livePlacesEnabled);
+
+    if (sourcePill) {
+      sourcePill.className = `jr-source-badge w-fit ${liveEnabled ? "is-live" : "is-curated"}`;
+      sourcePill.textContent = liveEnabled ? "Live Places API Active" : "Curated Public Reference";
+    }
+
+    if (!cities.length) {
+      grid.innerHTML =
+        typeof renderEmptyState === "function"
+          ? renderEmptyState({
+              icon: "🏙️",
+              title: "No city guides available yet",
+              message: "Try browsing all ranked spots or check back shortly.",
+              primaryLabel: "Explore Food Guide",
+              primaryHref: "food.html",
+            })
+          : `<div class="jr-empty-state col-span-full"><p class="text-sm text-slate-500">No city guides found.</p></div>`;
+      return;
+    }
+
+    const fallbackCityImg = "https://images.unsplash.com/photo-1587474260584-136574528ed5?w=800";
+    grid.innerHTML = cities
+      .map((city) => {
+        const isLive = city.dataSource === "google_places" && !city.isDemoData;
+        const badgeLabel = isLive ? "Live Data" : city.isDemoData ? "Demo Seed" : "Curated";
+        const rentRange =
+          city.avgPgRentMin && city.avgPgRentMax
+            ? `₹${Number(city.avgPgRentMin).toLocaleString("en-IN")}–₹${Number(city.avgPgRentMax).toLocaleString("en-IN")}/mo`
+            : "Rent varies";
+        const localitiesCount = city._count?.localities ?? (Array.isArray(city.localities) ? city.localities.length : 0);
+        const collegesCount = city._count?.colleges ?? (Array.isArray(city.colleges) ? city.colleges.length : 0);
+        const safetyText = city.safetyRating ? `${Number(city.safetyRating).toFixed(1)}/5 safety` : "Student Hub";
+        const imgUrl = city.coverImage || fallbackCityImg;
+        const safeName = escapeDiscoverHtml(city.name);
+
+        return `
+          <article class="card flex flex-col justify-between group cursor-pointer" onclick="selectCityFromCatalog('${escapeDiscoverHtml(city.name).replace(/'/g, "\\'")}')">
+            <div>
+              <div class="aspect-card-media">
+                <img src="${escapeDiscoverHtml(imgUrl)}" alt="${safeName}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${fallbackCityImg}';" class="group-hover:scale-105 transition-transform duration-500" />
+                <span class="jr-source-badge ${isLive ? "is-live" : "is-curated"} absolute top-3 right-3 backdrop-blur-md bg-white/90 dark:bg-slate-900/90">
+                  ${escapeDiscoverHtml(badgeLabel)}
+                </span>
+                <span class="absolute bottom-3 left-3 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-950/80 text-white backdrop-blur-md">
+                  ${escapeDiscoverHtml(city.state || "India")}
+                </span>
+              </div>
+              <div class="p-5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-heading font-bold text-lg text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors truncate">${safeName}</h3>
+                  <span class="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0 tabular-nums">★ ${escapeDiscoverHtml(safetyText)}</span>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                  ${escapeDiscoverHtml(city.tagline || city.description || "Explore verified stays, cafes, and student hubs.")}
+                </p>
+              </div>
+            </div>
+            <div class="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+              <span class="font-semibold tabular-nums">${escapeDiscoverHtml(rentRange)}</span>
+              <span class="text-slate-400 shrink-0 tabular-nums">${localitiesCount} areas · ${collegesCount} colleges</span>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+
+    if (typeof lucide !== "undefined" && lucide.createIcons) lucide.createIcons();
+  } catch (err) {
+    if (sourcePill) {
+      sourcePill.className = "jr-source-badge is-curated w-fit";
+      sourcePill.textContent = "Catalog Offline";
+    }
+    grid.innerHTML =
+      typeof renderEmptyState === "function"
+        ? renderEmptyState({
+            icon: "📡",
+            title: "City catalog temporarily unavailable",
+            message: "We could not fetch live city guides right now. Please retry in a moment.",
+            primaryLabel: "Retry",
+            primaryOnclick: "loadAndRenderCityCatalog()",
+          })
+        : `<div class="jr-empty-state col-span-full"><p class="text-sm text-slate-500">Unable to load cities.</p></div>`;
+  }
 }
 
 /**
@@ -767,10 +901,13 @@ async function loadAndRenderCityHighlights() {
   const funCountEl = document.getElementById("count-fun");
 
   if (container) {
-    container.innerHTML = `
-      <div class="card p-5 animate-pulse h-64 bg-slate-100 dark:bg-slate-800/50"></div>
-      <div class="card p-5 animate-pulse h-64 bg-slate-100 dark:bg-slate-800/50"></div>
-      <div class="card p-5 animate-pulse h-64 bg-slate-100 dark:bg-slate-800/50"></div>
+    container.innerHTML =
+      typeof renderCardSkeletons === "function"
+        ? renderCardSkeletons(3)
+        : `
+      <div class="jr-skeleton-card"><div class="jr-skeleton-media skeleton"></div><div class="jr-skeleton-body"><div class="jr-skeleton-line skeleton w-2/3"></div></div></div>
+      <div class="jr-skeleton-card"><div class="jr-skeleton-media skeleton"></div><div class="jr-skeleton-body"><div class="jr-skeleton-line skeleton w-2/3"></div></div></div>
+      <div class="jr-skeleton-card"><div class="jr-skeleton-media skeleton"></div><div class="jr-skeleton-body"><div class="jr-skeleton-line skeleton w-2/3"></div></div></div>
     `;
   }
 
@@ -815,10 +952,10 @@ async function loadAndRenderCityHighlights() {
       html += `
         <article class="card p-5 group flex flex-col justify-between">
           <div>
-            <div class="relative h-44 rounded-2xl overflow-hidden mb-4">
+            <div class="aspect-card-media rounded-2xl mb-4">
               <img 
                 src="${place.img}" 
-                alt="${place.name}" 
+                alt="${escapeDiscoverHtml(place.name)}" 
                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 loading="lazy"
                 onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800';" decoding="async"

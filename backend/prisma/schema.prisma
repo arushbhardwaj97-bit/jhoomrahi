@@ -604,3 +604,19 @@ model Session {
   @@index([userId])
   @@index([userId, lastActiveAt])
 }
+
+model IdempotencyKey {
+  id           String   @id @default(uuid())
+  key          String   @unique
+  userId       String?
+  method       String
+  path         String
+  inFlight     Boolean  @default(false)
+  statusCode   Int?
+  responseBody Json?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([expiresAt])
+  @@index([userId])
+}
