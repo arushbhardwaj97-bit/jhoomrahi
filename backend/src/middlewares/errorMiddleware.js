@@ -1,4 +1,5 @@
 const AppError = require('../utils/AppError');
+const { captureException, logger } = require('../utils/logger');
 
 /**
  * Handles unmatched routes by forwarding a 404 AppError.
@@ -18,6 +19,11 @@ const normalizeError = (err) => {
   // Malformed JSON request body
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
     return new AppError('Invalid JSON payload in request body.', 400);
+  }
+
+  // Payload too large
+  if (err.type === 'entity.too.large' || err.status === 413) {
+    return new AppError('Request payload is too large.', 413);
   }
 
   // Zod validation error (if thrown directly inside a handler)
@@ -66,13 +72,24 @@ const errorHandler = (err, req, res, next) => {
   const status = normalized.status || (`${statusCode}`.startsWith('4') ? 'fail' : 'error');
   const isOperational = Boolean(normalized.isOperational);
 
-  if (!isProduction || !isOperational) {
-    console.error(`[Error] ${req.method} ${req.originalUrl} ->`, err);
+  const context = {
+    requestId: req.requestId || req.id,
+    method: req.method,
+    url: req.originalUrl,
+    statusCode,
+    userId: req.user?.id || null,
+  };
+
+  if (!isOperational || statusCode >= 500) {
+    captureException(err, context);
+  } else {
+    logger.warn({ ...context, message: normalized.message }, 'Operational request error');
   }
 
   const responsePayload = {
     success: false,
     status,
+    requestId: req.requestId || req.id,
     message:
       isProduction && !isOperational
         ? 'Internal server error. Please try again later.'

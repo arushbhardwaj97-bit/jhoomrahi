@@ -1,5 +1,5 @@
 require('dotenv').config();
-const bcrypt = require('bcrypt');
+const { hashPassword } = require('../src/utils/password');
 const { PrismaClient } = require('@prisma/client');
 const { SEED_CITIES, SEED_DEMO_PGS } = require('./seedData');
 
@@ -976,7 +976,7 @@ async function seedDemoListings() {
   const configuredDemoPass = process.env.SEED_DEMO_PASSWORD;
   const crypto = require('crypto');
   const demoPass = configuredDemoPass || (isProd ? crypto.randomBytes(24).toString('hex') : 'DemoPass@2026!');
-  const hashedDemoPassword = await bcrypt.hash(demoPass, 10);
+  const hashedDemoPassword = await hashPassword(demoPass);
 
   const demoOwner = await prisma.user.upsert({
     where: { email: demoEmail },
@@ -1007,7 +1007,7 @@ async function seedDemoListings() {
       });
       console.log(`[Seed] Promoted existing user ${adminEmail} to ADMIN (password unchanged).`);
     } else if (adminPassword.length >= 12) {
-      const hashedAdminPassword = await bcrypt.hash(adminPassword, 12);
+      const hashedAdminPassword = await hashPassword(adminPassword);
       await prisma.user.create({
         data: {
           name: 'JhoomRahi Admin',

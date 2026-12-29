@@ -457,7 +457,7 @@ function buildNavProfilePillHtml(user, profileUrl) {
 
   return `
     <a href="${profileUrl}" class="flex items-center gap-2.5 p-1.5 pr-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors" data-nav-profile-pill aria-label="User Profile">
-      <img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(fullName)}" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='${escapeHtml(fallbackAvatar)}';" loading="lazy">
+      <img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(fullName)}" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='${escapeHtml(fallbackAvatar)}';" loading="lazy" decoding="async">
       <div class="text-left text-xs leading-tight hidden sm:block">
         <p class="font-bold text-slate-900 dark:text-white flex items-center gap-1">
           <span>${escapeHtml(shortName)}</span>
@@ -572,7 +572,7 @@ async function initNavbarAuth() {
 
         drawerHeader.innerHTML = `
           <div class="flex items-center gap-3 w-full">
-            <img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(fullName)}" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='${escapeHtml(fallbackAvatar)}';" loading="lazy">
+            <img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(fullName)}" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='${escapeHtml(fallbackAvatar)}';" loading="lazy" decoding="async">
             <div class="min-w-0 flex-1">
               <p class="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
                 <span>${escapeHtml(fullName)}</span>

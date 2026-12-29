@@ -1,5 +1,6 @@
 const express = require('express');
 const validate = require('../middlewares/validate');
+const { searchLimiter, writeLimiter } = require('../middlewares/rateLimiters');
 const { protect } = require('../middlewares/authMiddleware');
 const {
   roommateIdParamSchema,
@@ -18,18 +19,19 @@ const {
 
 const router = express.Router();
 
-router.get('/', validate(roommateQuerySchema, 'query'), getRoommates);
+router.get('/', searchLimiter, validate(roommateQuerySchema, 'query'), getRoommates);
 router.get('/me', protect, getMyRoommateProfile);
 router.get('/:id', validate(roommateIdParamSchema, 'params'), getRoommateById);
 
-router.post('/', protect, validate(createRoommateSchema), createRoommateProfile);
+router.post('/', protect, writeLimiter, validate(createRoommateSchema), createRoommateProfile);
 router.put(
   '/:id',
   protect,
+  writeLimiter,
   validate(roommateIdParamSchema, 'params'),
   validate(updateRoommateSchema),
   updateRoommateProfile
 );
-router.delete('/:id', protect, validate(roommateIdParamSchema, 'params'), deleteRoommateProfile);
+router.delete('/:id', protect, writeLimiter, validate(roommateIdParamSchema, 'params'), deleteRoommateProfile);
 
 module.exports = router;

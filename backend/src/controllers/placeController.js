@@ -3,6 +3,7 @@ const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
 const { isGooglePlacesConfigured, fetchPlacesFromGoogle } = require('../utils/placesProvider');
+const { getOrSetCache, buildCacheKey } = require('../utils/cache');
 
 const SORT_MAP = {
   rank: [{ ratingPct: 'desc' }, { popularity: 'desc' }, { upvotes: 'desc' }],
@@ -98,12 +99,15 @@ const getPlaces = asyncHandler(async (req, res) => {
  * @access  Public
  */
 const getTrendingPlaces = asyncHandler(async (req, res) => {
-  const rawPlaces = await prisma.place.findMany({
-    take: 6,
-    orderBy: [{ popularity: 'desc' }, { ratingPct: 'desc' }, { upvotes: 'desc' }],
-  });
+  const { value: rawPlaces, hit } = await getOrSetCache('discover:trending', 180, () =>
+    prisma.place.findMany({
+      take: 6,
+      orderBy: [{ popularity: 'desc' }, { ratingPct: 'desc' }, { upvotes: 'desc' }],
+    })
+  );
 
   const places = await attachUserVotes(rawPlaces, req.user?.id);
+  res.setHeader('X-Cache', hit ? 'HIT' : 'MISS');
 
   return res.status(200).json({
     success: true,
@@ -257,14 +261,18 @@ const votePlace = asyncHandler(async (req, res) => {
  * @access  Public
  */
 const getCities = asyncHandler(async (req, res) => {
-  const cities = await prisma.city.findMany({
-    orderBy: { name: 'asc' },
-    include: {
-      localities: { orderBy: { name: 'asc' } },
-      colleges: { orderBy: { name: 'asc' } },
-      _count: { select: { localities: true, colleges: true } },
-    },
-  });
+  const { value: cities, hit } = await getOrSetCache('discover:cities', 600, () =>
+    prisma.city.findMany({
+      orderBy: { name: 'asc' },
+      include: {
+        localities: { orderBy: { name: 'asc' } },
+        colleges: { orderBy: { name: 'asc' } },
+        _count: { select: { localities: true, colleges: true } },
+      },
+    })
+  );
+
+  res.setHeader('X-Cache', hit ? 'HIT' : 'MISS');
 
   return res.status(200).json({
     success: true,
@@ -288,45 +296,57 @@ const getCities = asyncHandler(async (req, res) => {
  */
 const getCityBySlug = asyncHandler(async (req, res, next) => {
   const slug = String(req.params.slug || '').trim().toLowerCase();
-  const city = await prisma.city.findUnique({
-    where: { slug },
-    include: {
-      localities: { orderBy: { name: 'asc' } },
-      colleges: { orderBy: { name: 'asc' } },
-    },
-  });
+  const cacheKey = buildCacheKey('discover:city', { slug });
 
-  if (!city) {
-    return next(new AppError('City guide not found.', 404));
-  }
-
-  const [places, pgCount, tripCount] = await prisma.$transaction([
-    prisma.place.findMany({
-      where: { city: { equals: city.name, mode: 'insensitive' } },
-      take: 12,
-      orderBy: [{ ratingPct: 'desc' }, { popularity: 'desc' }],
-    }),
-    prisma.pG.count({
-      where: { city: { equals: city.name, mode: 'insensitive' }, moderationStatus: 'APPROVED' },
-    }),
-    prisma.trip.count({
-      where: {
-        OR: [
-          { originCity: { equals: city.name, mode: 'insensitive' } },
-          { destination: { contains: city.name, mode: 'insensitive' } },
-        ],
-        moderationStatus: 'APPROVED',
+  const { value: cachedPayload, hit } = await getOrSetCache(cacheKey, 300, async () => {
+    const city = await prisma.city.findUnique({
+      where: { slug },
+      include: {
+        localities: { orderBy: { name: 'asc' } },
+        colleges: { orderBy: { name: 'asc' } },
       },
-    }),
-  ]);
+    });
 
-  return res.status(200).json({
-    success: true,
-    data: {
+    if (!city) {
+      return null;
+    }
+
+    const [places, pgCount, tripCount] = await prisma.$transaction([
+      prisma.place.findMany({
+        where: { city: { equals: city.name, mode: 'insensitive' } },
+        take: 12,
+        orderBy: [{ ratingPct: 'desc' }, { popularity: 'desc' }],
+      }),
+      prisma.pG.count({
+        where: { city: { equals: city.name, mode: 'insensitive' }, moderationStatus: 'APPROVED' },
+      }),
+      prisma.trip.count({
+        where: {
+          OR: [
+            { originCity: { equals: city.name, mode: 'insensitive' } },
+            { destination: { contains: city.name, mode: 'insensitive' } },
+          ],
+          moderationStatus: 'APPROVED',
+        },
+      }),
+    ]);
+
+    return {
       city,
       places,
       stats: { pgCount, tripCount, placeCount: places.length },
-    },
+    };
+  });
+
+  if (!cachedPayload) {
+    return next(new AppError('City guide not found.', 404));
+  }
+
+  res.setHeader('X-Cache', hit ? 'HIT' : 'MISS');
+
+  return res.status(200).json({
+    success: true,
+    data: cachedPayload,
   });
 });
 

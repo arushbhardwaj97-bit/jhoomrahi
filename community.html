@@ -89,7 +89,7 @@
 
       <!-- User Profile Header in Drawer -->
       <div class="p-4 mx-4 mt-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-center gap-3" data-drawer-user-header>
-        <img src="https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff" alt="Member" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy">
+        <img src="https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff" alt="Member" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy" decoding="async">
         <div class="min-w-0 flex-1">
           <p class="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
             <span>Member</span>
@@ -362,7 +362,7 @@
               class="card p-4 cursor-pointer transition-all border flex flex-col justify-between">
               
               <div class="flex items-start gap-3">
-                <img :src="comm.avatar" :alt="comm.name" class="w-12 h-12 rounded-2xl object-cover flex-shrink-0" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Community&background=6366f1&color=fff';">
+                <img :src="comm.avatar" :alt="comm.name" class="w-12 h-12 rounded-2xl object-cover flex-shrink-0" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Community&background=6366f1&color=fff';" decoding="async">
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center justify-between gap-1">
                     <h3 class="font-bold text-sm text-slate-900 dark:text-white truncate" x-text="comm.name"></h3>
@@ -406,12 +406,12 @@
           <div class="card overflow-hidden">
             <!-- Cover image -->
             <div class="min-h-[11rem] sm:h-48 w-full relative overflow-hidden bg-indigo-900 flex items-end">
-              <img :src="activeCommunity.coverImg" :alt="activeCommunity.name" class="absolute inset-0 w-full h-full object-cover opacity-80" loading="lazy" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600';">
+              <img :src="activeCommunity.coverImg" :alt="activeCommunity.name" class="absolute inset-0 w-full h-full object-cover opacity-80" loading="lazy" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600';" decoding="async">
               <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent"></div>
               
               <div class="relative z-10 w-full p-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3 text-white">
                 <div class="flex items-center gap-3 min-w-0">
-                  <img :src="activeCommunity.avatar" :alt="activeCommunity.name" class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-white dark:border-slate-900 shadow-md shrink-0" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Community&background=6366f1&color=fff';">
+                  <img :src="activeCommunity.avatar" :alt="activeCommunity.name" class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-white dark:border-slate-900 shadow-md shrink-0" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Community&background=6366f1&color=fff';" decoding="async">
                   <div class="min-w-0">
                     <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/20 backdrop-blur-md text-[10px] font-bold text-lime-300 mb-1">
                       <span class="w-1.5 h-1.5 rounded-full bg-lime-400"></span>
@@ -453,7 +453,7 @@
         <!-- Post Creator Card (Responsive Mobile-First Layout) -->
         <div class="card p-4 sm:p-5" x-show="activeCommunity">
           <div class="flex items-center gap-3 mb-3">
-            <img :src="(window.__currentUser && (window.__currentUser.avatar || ('https://ui-avatars.com/api/?name=' + encodeURIComponent(window.__currentUser.name || 'Member') + '&background=6366f1&color=fff'))) || 'https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff'" alt="Member" class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl object-cover flex-shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy">
+            <img :src="(window.__currentUser && (window.__currentUser.avatar || ('https://ui-avatars.com/api/?name=' + encodeURIComponent(window.__currentUser.name || 'Member') + '&background=6366f1&color=fff'))) || 'https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff'" alt="Member" class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl object-cover flex-shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy" decoding="async">
             <div class="min-w-0 flex-1">
               <p class="text-xs font-bold text-slate-900 dark:text-white truncate" x-text="(window.__currentUser && window.__currentUser.name) || 'Post an update'"></p>
               <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" x-text="activeCommunity ? ('Posting in ' + activeCommunity.name) : 'Select a community'"></p>
@@ -471,7 +471,7 @@
             <!-- Image Preview -->
             <template x-if="newPostImage">
               <div class="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 max-h-56">
-                <img :src="newPostImage" alt="Post attachment preview" class="w-full max-h-56 object-cover">
+                <img :src="newPostImage" alt="Post attachment preview" class="w-full max-h-56 object-cover" loading="lazy" decoding="async">
                 <button
                   type="button"
                   @click="clearPostImage()"
@@ -532,7 +532,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex items-center gap-3 min-w-0">
                     <a :href="post.author.id ? ('user.html?id=' + encodeURIComponent(post.author.id)) : '#'" class="shrink-0">
-                      <img :src="post.author.avatar" :alt="post.author.name" class="w-10 h-10 rounded-2xl object-cover shrink-0" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';">
+                      <img :src="post.author.avatar" :alt="post.author.name" class="w-10 h-10 rounded-2xl object-cover shrink-0" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" decoding="async">
                     </a>
                     <div class="min-w-0">
                       <div class="flex items-center gap-1.5">
@@ -592,7 +592,7 @@
                 <!-- Post Uploaded Image -->
                 <template x-if="post.image">
                   <div class="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800">
-                    <img :src="post.image" alt="Community post attachment" class="w-full max-h-80 object-cover" loading="lazy">
+                    <img :src="post.image" alt="Community post attachment" class="w-full max-h-80 object-cover" loading="lazy" decoding="async">
                   </div>
                 </template>
 

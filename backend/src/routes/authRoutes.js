@@ -1,5 +1,6 @@
 const express = require('express');
-const rateLimit = require('express-rate-limit');
+const { authLimiter } = require('../middlewares/rateLimiters');
+const { issueCsrfCookie } = require('../middlewares/csrfMiddleware');
 const validate = require('../middlewares/validate');
 const { protect } = require('../middlewares/authMiddleware');
 const {
@@ -22,17 +23,13 @@ const {
 
 const router = express.Router();
 
-// Stricter rate limiting on authentication endpoints to mitigate brute-force attacks
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    status: 'fail',
-    message: 'Too many authentication attempts. Please try again after 15 minutes.',
-  },
+// CSRF token issuer (supports Vercel <-> Render cross-site double-submit / header flow)
+router.get('/csrf-token', (req, res) => {
+  const csrfToken = issueCsrfCookie(res, req.cookies?.csrfToken);
+  return res.status(200).json({
+    success: true,
+    data: { csrfToken },
+  });
 });
 
 router.post('/register', authLimiter, validate(registerSchema), register);

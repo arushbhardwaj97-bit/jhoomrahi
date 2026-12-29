@@ -1,9 +1,12 @@
 /**
  * Optional official Google Places API (New) provider.
  * Strictly honors Terms of Service — no scraping.
+ * Uses timeout + exponential backoff retries for transient upstream failures.
  * When GOOGLE_MAPS_API_KEY is not configured, returns null so callers clearly
  * serve labeled curated seed/demo records (`isDemoData: true`, `dataSource: 'curated_seed'`).
  */
+
+const { fetchWithRetry } = require('./httpClient');
 
 const PLACES_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
 
@@ -39,16 +42,25 @@ async function fetchPlacesFromGoogle(params, fetchImpl = global.fetch) {
     };
   }
 
-  const response = await fetchImpl(PLACES_SEARCH_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Goog-Api-Key': process.env.GOOGLE_MAPS_API_KEY.trim(),
-      'X-Goog-FieldMask':
-        'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel',
+  const response = await fetchWithRetry(
+    PLACES_SEARCH_URL,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': process.env.GOOGLE_MAPS_API_KEY.trim(),
+        'X-Goog-FieldMask':
+          'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel',
+      },
+      body: JSON.stringify(body),
     },
-    body: JSON.stringify(body),
-  });
+    {
+      timeoutMs: Number(process.env.GOOGLE_PLACES_TIMEOUT_MS) || 6000,
+      retries: 2,
+      baseDelayMs: 250,
+      fetchImpl,
+    }
+  );
 
   if (!response.ok) {
     throw new Error(`Google Places API returned status ${response.status}`);

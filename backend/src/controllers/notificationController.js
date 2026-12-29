@@ -1,6 +1,7 @@
 const prisma = require('../config/db');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
+const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
 
 /**
  * @desc    List notifications for the authenticated user
@@ -9,15 +10,18 @@ const asyncHandler = require('../utils/asyncHandler');
  */
 const getNotifications = asyncHandler(async (req, res) => {
   const unreadOnly = req.query.unreadOnly === 'true';
+  const { page, limit, skip } = getPaginationParams(req.query);
   const where = { userId: req.user.id };
   if (unreadOnly) where.isRead = false;
 
-  const [notifications, unreadCount] = await prisma.$transaction([
+  const [notifications, total, unreadCount] = await prisma.$transaction([
     prisma.notification.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      take: 40,
+      skip,
+      take: limit,
     }),
+    prisma.notification.count({ where }),
     prisma.notification.count({
       where: { userId: req.user.id, isRead: false },
     }),
@@ -26,6 +30,7 @@ const getNotifications = asyncHandler(async (req, res) => {
   return res.status(200).json({
     success: true,
     data: { notifications, unreadCount },
+    pagination: buildPaginationMeta(page, limit, total),
   });
 });
 

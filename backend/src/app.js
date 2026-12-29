@@ -1,12 +1,20 @@
 const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
-const morgan = require('morgan');
 const cookieParser = require('cookie-parser');
-const rateLimit = require('express-rate-limit');
 
 const AppError = require('./utils/AppError');
 const { notFound, errorHandler } = require('./middlewares/errorMiddleware');
+const { apiLimiter } = require('./middlewares/rateLimiters');
+const { compressionMiddleware } = require('./middlewares/compressionMiddleware');
+const { csrfProtection, getAllowedOrigins } = require('./middlewares/csrfMiddleware');
+const { xssSanitizeMiddleware } = require('./utils/sanitize');
+const { requestIdMiddleware, httpLoggerMiddleware } = require('./utils/logger');
+const { metricsMiddleware, getMetricsSnapshot } = require('./utils/metrics');
+const { requestTimeoutMiddleware } = require('./utils/httpClient');
+const { getCacheStatus } = require('./utils/cache');
+const prisma = require('./config/db');
+
 const authRoutes = require('./routes/authRoutes');
 const pgRoutes = require('./routes/pgRoutes');
 const roommateRoutes = require('./routes/roommateRoutes');
@@ -25,80 +33,129 @@ const app = express();
 // Reverse proxy (Render/Railway/Nginx) support
 app.set('trust proxy', 1);
 
-// 1. Security Headers (cross-origin images allow karo taaki Vercel pe images load ho)
+// 1. Correlation Request ID & Latency Metrics
+app.use(requestIdMiddleware);
+app.use(metricsMiddleware);
+
+// 2. Structured Request Logging (Pino with Request ID + PII redaction)
+app.use(httpLoggerMiddleware);
+
+// 3. Hardened Security Headers (preserve cross-origin images for Vercel <-> Render)
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    hsts: process.env.NODE_ENV === 'production'
+      ? { maxAge: 31536000, includeSubDomains: true, preload: true }
+      : false,
+    frameguard: { action: 'deny' },
+    noSniff: true,
+    hidePoweredBy: true,
   })
 );
 
-// 2. CORS Whitelist (Vercel + Localhost + Env)
-const getAllowedOrigins = () => {
-  const rawEnv = [process.env.CORS_ORIGIN, process.env.CORS_ALLOWED_ORIGINS]
-    .filter(Boolean)
-    .join(',');
-  const envOrigins = rawEnv
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
+// 4. Brotli (preferred) / Gzip Compression
+app.use(compressionMiddleware());
 
-  return Array.from(
-    new Set([
-      'https://jhoomrahi.vercel.app',
-      'http://localhost:5500',
-      'http://127.0.0.1:5500',
-      ...envOrigins,
-    ])
-  );
-};
+// 5. Hard Request Timeout Guard
+app.use(requestTimeoutMiddleware());
 
+// 6. CORS Whitelist (Vercel + Localhost + Env)
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || getAllowedOrigins().includes(origin)) {
+      if (!origin || getAllowedOrigins().has(origin)) {
         return callback(null, true);
       }
       return callback(new AppError(`Origin '${origin}' is not allowed by CORS policy.`, 403));
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-CSRF-Token',
+      'X-Requested-With',
+      'X-Request-Id',
+    ],
+    exposedHeaders: ['X-Request-Id', 'X-Response-Time', 'X-Cache'],
   })
 );
 
-// 3. Logging
-app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
-
-// 4. Rate Limiting
-const apiLimiter = rateLimit({
-  windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
-  max: Number(process.env.RATE_LIMIT_MAX_REQUESTS) || 100,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    status: 'fail',
-    message: 'Too many requests from this IP. Please try again later.',
-  },
-});
+// 7. Global API Rate Limiting (per-route stricter limiters applied inside route modules)
 app.use('/api', apiLimiter);
 
-// 5. Parsers (sirf ek baar)
-app.use(express.json({ limit: '5mb' }));
-app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+// 8. Body & Cookie Parsers
+app.use(express.json({ limit: '6mb' }));
+app.use(express.urlencoded({ extended: true, limit: '6mb' }));
 app.use(cookieParser());
 
-// 6. Health Check
+// 9. XSS & Prototype-Pollution Sanitization for JSON/query inputs
+app.use(xssSanitizeMiddleware);
+
+// 10. CSRF Protection (Origin/Referer verification + double-submit / custom header)
+app.use('/api', csrfProtection);
+
+// 11. Health & Observability Endpoints
 app.get('/api/v1/health', (req, res) => {
   res.status(200).json({
     success: true,
     status: 'ok',
     environment: process.env.NODE_ENV || 'development',
+    uptimeSeconds: Math.round(process.uptime()),
+    requestId: req.requestId,
     timestamp: new Date().toISOString(),
   });
 });
 
-// 7. API Routes
+app.get('/api/v1/health/db', async (req, res) => {
+  const startedAt = Date.now();
+  let dbStatus = 'ok';
+  let dbError = null;
+  let dbLatencyMs = 0;
+
+  try {
+    if (typeof prisma.$queryRaw === 'function') {
+      await prisma.$queryRaw`SELECT 1`;
+    } else if (prisma.user && typeof prisma.user.count === 'function') {
+      await prisma.user.count();
+    }
+    dbLatencyMs = Date.now() - startedAt;
+  } catch (err) {
+    dbStatus = 'error';
+    dbLatencyMs = Date.now() - startedAt;
+    dbError = process.env.NODE_ENV === 'production' ? 'Database connectivity check failed.' : err.message;
+  }
+
+  const cache = await getCacheStatus();
+  const isHealthy = dbStatus === 'ok';
+
+  return res.status(isHealthy ? 200 : 503).json({
+    success: isHealthy,
+    status: isHealthy ? 'ok' : 'degraded',
+    db: {
+      status: dbStatus,
+      latencyMs: dbLatencyMs,
+      ...(dbError ? { error: dbError } : {}),
+    },
+    cache,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+const metricsHandler = (req, res) => {
+  const snapshot = getMetricsSnapshot();
+  return res.status(200).json({
+    success: true,
+    data: snapshot,
+  });
+};
+
+app.get('/api/v1/health/metrics', metricsHandler);
+app.get('/metrics', metricsHandler);
+
+// 12. API Routes
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/pgs', pgRoutes);
 app.use('/api/v1/roommates', roommateRoutes);
@@ -112,7 +169,7 @@ app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/notifications', notificationRoutes);
 app.use('/api/v1/admin', adminRoutes);
 
-// 8. 404 & Error Handler
+// 13. 404 & Error Handler
 app.use(notFound);
 app.use(errorHandler);
 

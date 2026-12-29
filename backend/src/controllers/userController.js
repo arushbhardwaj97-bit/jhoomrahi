@@ -4,6 +4,9 @@ const asyncHandler = require('../utils/asyncHandler');
 const { SAFE_USER_SELECT } = require('../middlewares/authMiddleware');
 const { PUBLIC_USER_SELECT, sanitizePublicRole } = require('../utils/userSelect');
 const { getBlockedUserIds, isBlockedBetween } = require('../utils/blocks');
+const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
+const { cacheGet, cacheSet, buildCacheKey, cacheInvalidatePattern } = require('../utils/cache');
+const { processBodyImages } = require('../utils/uploadSecurity');
 
 /**
  * Helper to build a viewer-relative connection state map for a list of target user IDs.
@@ -124,6 +127,18 @@ const getPublicUserProfile = asyncHandler(async (req, res, next) => {
   const viewerId = req.user?.id || null;
   const isSelf = viewerId === targetId;
   const isAdmin = req.user?.role === 'ADMIN';
+
+  const { page, limit, skip } = getPaginationParams(req.query);
+  const cacheableAnon = !viewerId && page === 1 && !req.query.limit;
+  const profileCacheKey = buildCacheKey('users:public', { id: targetId });
+
+  if (cacheableAnon) {
+    const cached = await cacheGet(profileCacheKey);
+    if (cached) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.status(200).json({ success: true, data: cached });
+    }
+  }
 
   const target = await prisma.user.findUnique({
     where: { id: targetId },
@@ -247,7 +262,8 @@ const getPublicUserProfile = asyncHandler(async (req, res, next) => {
           status: 'ACCEPTED',
           OR: [{ senderId: targetId }, { receiverId: targetId }],
         },
-        take: 24,
+        skip,
+        take: limit,
         orderBy: { updatedAt: 'desc' },
         include: {
           sender: { select: PUBLIC_USER_SELECT },
@@ -283,41 +299,49 @@ const getPublicUserProfile = asyncHandler(async (req, res, next) => {
     }));
   }
 
+  const responseData = {
+    user: {
+      id: target.id,
+      name: target.name,
+      avatar: target.avatar,
+      role: sanitizePublicRole(target.role),
+      isVerified: target.isVerified,
+      trustScore: target.trustScore,
+      streakCount: target.streakCount,
+      city: isSelf || isAdmin || target.showCity ? target.city : null,
+      college: canSeeFullProfile ? target.college : null,
+      bio: canSeeFullProfile ? target.bio : null,
+      interests: canSeeFullProfile ? target.interests : [],
+      isPrivate: target.isPrivate,
+      allowConnectionRequests: target.allowConnectionRequests,
+      isBanned: target.isBanned,
+      createdAt: target.createdAt,
+    },
+    isSelf,
+    canSeeFullProfile,
+    blockedByMe,
+    blockedByThem,
+    connection,
+    ownedPGs,
+    hostedTrips,
+    roommateProfile,
+    connections: connectionsList,
+    counts: {
+      pgs: ownedPGs.length,
+      trips: hostedTrips.length,
+      connections: connectionsList.length,
+    },
+    connectionsPagination: buildPaginationMeta(page, limit, connectionsList.length),
+  };
+
+  if (cacheableAnon && !target.isPrivate && !target.isBanned) {
+    await cacheSet(profileCacheKey, responseData, 120);
+    res.setHeader('X-Cache', 'MISS');
+  }
+
   return res.status(200).json({
     success: true,
-    data: {
-      user: {
-        id: target.id,
-        name: target.name,
-        avatar: target.avatar,
-        role: sanitizePublicRole(target.role),
-        isVerified: target.isVerified,
-        trustScore: target.trustScore,
-        streakCount: target.streakCount,
-        city: isSelf || isAdmin || target.showCity ? target.city : null,
-        college: canSeeFullProfile ? target.college : null,
-        bio: canSeeFullProfile ? target.bio : null,
-        interests: canSeeFullProfile ? target.interests : [],
-        isPrivate: target.isPrivate,
-        allowConnectionRequests: target.allowConnectionRequests,
-        isBanned: target.isBanned,
-        createdAt: target.createdAt,
-      },
-      isSelf,
-      canSeeFullProfile,
-      blockedByMe,
-      blockedByThem,
-      connection,
-      ownedPGs,
-      hostedTrips,
-      roommateProfile,
-      connections: connectionsList,
-      counts: {
-        pgs: ownedPGs.length,
-        trips: hostedTrips.length,
-        connections: connectionsList.length,
-      },
-    },
+    data: responseData,
   });
 });
 
@@ -327,11 +351,14 @@ const getPublicUserProfile = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 const updateMyProfile = asyncHandler(async (req, res) => {
+  const cleanBody = await processBodyImages(req.body);
   const user = await prisma.user.update({
     where: { id: req.user.id },
-    data: req.body,
+    data: cleanBody,
     select: SAFE_USER_SELECT,
   });
+
+  await cacheInvalidatePattern(`jr:users:public:*${encodeURIComponent(req.user.id)}*`);
 
   return res.status(200).json({
     success: true,

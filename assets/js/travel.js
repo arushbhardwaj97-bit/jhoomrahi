@@ -562,7 +562,7 @@ function renderFeedTrips() {
     const isJoined = t.isJoined;
     const slotsLeft = t.slots.remaining;
     const squadAvatars = (t.squad || []).slice(0, 4).map((m) => `
-      <img src="${escapeTravelHtml(m.avatar)}" alt="${escapeTravelHtml(m.name)}" title="${escapeTravelHtml(m.name)}" loading="lazy" class="w-7 h-7 rounded-full object-cover ring-2 ring-white dark:ring-slate-900 -ml-2 first:ml-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(m.name || "Traveler")}&background=6366f1&color=fff';">
+      <img src="${escapeTravelHtml(m.avatar)}" alt="${escapeTravelHtml(m.name)}" title="${escapeTravelHtml(m.name)}" loading="lazy" class="w-7 h-7 rounded-full object-cover ring-2 ring-white dark:ring-slate-900 -ml-2 first:ml-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(m.name || "Traveler")}&background=6366f1&color=fff';" decoding="async">
     `).join("");
 
     const extraSquadCount = (t.squad && t.squad.length > 4) ? `+${t.squad.length - 4}` : "";
@@ -608,7 +608,7 @@ function renderFeedTrips() {
 
         <div class="flex items-center justify-between pt-1">
           <a href="${t.host.id ? `../user.html?id=${encodeURIComponent(t.host.id)}` : '#'}" class="text-[11px] text-slate-500 hover:text-indigo-600 flex items-center gap-1.5 min-w-0">
-            <img src="${escapeTravelHtml(t.host.avatar)}" alt="${escapeTravelHtml(t.host.name)}" loading="lazy" class="w-5 h-5 rounded-full object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(t.host.name || "Host")}&background=6366f1&color=fff';">
+            <img src="${escapeTravelHtml(t.host.avatar)}" alt="${escapeTravelHtml(t.host.name)}" loading="lazy" class="w-5 h-5 rounded-full object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(t.host.name || "Host")}&background=6366f1&color=fff';" decoding="async">
             <span class="truncate max-w-[120px] font-medium">${escapeTravelHtml(t.host.name)}</span>
           </a>
 
@@ -718,13 +718,13 @@ function renderBrowseTripCards() {
     const isJoined = t.isJoined;
     const slotsLeft = t.slots.remaining;
     const squadAvatars = (t.squad || []).slice(0, 4).map((m) => `
-      <img src="${escapeTravelHtml(m.avatar)}" alt="${escapeTravelHtml(m.name)}" title="${escapeTravelHtml(m.name)}" loading="lazy" class="w-6 h-6 rounded-full object-cover ring-2 ring-white dark:ring-slate-900 -ml-1.5 first:ml-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(m.name || "Traveler")}&background=6366f1&color=fff';">
+      <img src="${escapeTravelHtml(m.avatar)}" alt="${escapeTravelHtml(m.name)}" title="${escapeTravelHtml(m.name)}" loading="lazy" class="w-6 h-6 rounded-full object-cover ring-2 ring-white dark:ring-slate-900 -ml-1.5 first:ml-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(m.name || "Traveler")}&background=6366f1&color=fff';" decoding="async">
     `).join("");
 
     html += `
       <div class="card overflow-hidden flex flex-col group border border-slate-200 dark:border-slate-800 hover:shadow-xl transition-all duration-300">
         <div class="relative h-48 w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
-          <img src="${escapeTravelHtml(t.coverImage)}" alt="${escapeTravelHtml(t.title)}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" onerror="this.onerror=null;this.src='${DEFAULT_TRIP_COVER}';">
+          <img src="${escapeTravelHtml(t.coverImage)}" alt="${escapeTravelHtml(t.title)}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" onerror="this.onerror=null;this.src='${DEFAULT_TRIP_COVER}';" decoding="async">
 
           <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
             ${t.host.isVerified ? `<span class="badge verified text-[11px] shadow-sm"><i data-lucide="shield-check" class="w-3 h-3 mr-1"></i>Verified Host</span>` : ""}
@@ -951,7 +951,7 @@ function renderTripDetailView(t) {
 
   const squadMembersHtml = (t.squad || []).map((m) => `
     <a href="${m.id ? `../user.html?id=${encodeURIComponent(m.id)}` : '#'}" class="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 hover:border-indigo-400 transition-colors">
-      <img src="${escapeTravelHtml(m.avatar)}" alt="${escapeTravelHtml(m.name)}" loading="lazy" class="w-10 h-10 rounded-xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(m.name || "Traveler")}&background=6366f1&color=fff';">
+      <img src="${escapeTravelHtml(m.avatar)}" alt="${escapeTravelHtml(m.name)}" loading="lazy" class="w-10 h-10 rounded-xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(m.name || "Traveler")}&background=6366f1&color=fff';" decoding="async">
       <div class="min-w-0 flex-1">
         <h4 class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeTravelHtml(m.name)}</h4>
         <p class="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium truncate">${escapeTravelHtml(String(m.role || '').toUpperCase() === 'ADMIN' ? 'Member' : (m.role || 'Traveler'))}</p>
@@ -1121,7 +1121,7 @@ function renderTripDetailView(t) {
       <div class="lg:col-span-7 space-y-8">
         <div class="card overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800">
           <div class="h-64 sm:h-96 w-full overflow-hidden">
-            <img src="${escapeTravelHtml(t.coverImage)}" alt="${escapeTravelHtml(t.title)}" loading="lazy" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='${DEFAULT_TRIP_COVER}';">
+            <img src="${escapeTravelHtml(t.coverImage)}" alt="${escapeTravelHtml(t.title)}" loading="lazy" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='${DEFAULT_TRIP_COVER}';" decoding="async">
           </div>
         </div>
 
@@ -1174,7 +1174,7 @@ function renderTripDetailView(t) {
 
           <div class="p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/60 flex flex-wrap items-center justify-between gap-4">
             <a href="${t.host.id ? `../user.html?id=${encodeURIComponent(t.host.id)}` : '#'}" class="flex items-center gap-4 min-w-0 flex-1">
-              <img src="${escapeTravelHtml(t.host.avatar)}" alt="${escapeTravelHtml(t.host.name)}" loading="lazy" class="w-12 h-12 rounded-xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(t.host.name || "Host")}&background=6366f1&color=fff';">
+              <img src="${escapeTravelHtml(t.host.avatar)}" alt="${escapeTravelHtml(t.host.name)}" loading="lazy" class="w-12 h-12 rounded-xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(t.host.name || "Host")}&background=6366f1&color=fff';" decoding="async">
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-1.5">
                   <h4 class="text-xs font-bold text-slate-900 dark:text-white truncate hover:text-indigo-600">${escapeTravelHtml(t.host.name)} (Squad Host)</h4>

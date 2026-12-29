@@ -380,9 +380,18 @@ async function initDiscoverList(category) {
 /**
  * Fetches places, calculates scores, ranks them, and renders cards
  */
-async function loadAndRenderRankedPlaces() {
+let _placesAbortController = null;
+
+async function loadAndRenderRankedPlaces(externalSignal) {
   const container = document.getElementById("discover-list-container");
   if (!container) return;
+
+  if (_placesAbortController) {
+    _placesAbortController.abort();
+  }
+  const localController = externalSignal ? null : (typeof AbortController === "function" ? new AbortController() : null);
+  const signal = externalSignal || localController?.signal;
+  _placesAbortController = localController;
 
   // Show shimmering skeleton loading state
   container.innerHTML = `
@@ -399,7 +408,8 @@ async function loadAndRenderRankedPlaces() {
       tag: DiscoverState.activeTag,
       search: DiscoverState.searchQuery,
       sortBy: DiscoverState.sortBy
-    });
+    }, { signal });
+    if (signal?.aborted) return;
 
     // Sync userVote state & compute composite ranking score for each place
     places.forEach(p => {
@@ -421,6 +431,7 @@ async function loadAndRenderRankedPlaces() {
     DiscoverState.places = places;
     renderRankedCards(places);
   } catch (err) {
+    if (err && (err.name === "AbortError" || err.isAborted)) return;
     console.error("Failed to load ranked places", err);
     const countEl = document.getElementById("discover-results-count");
     if (countEl) countEl.textContent = "Unable to load places";
@@ -530,7 +541,7 @@ function renderRankedCards(places) {
                 alt="${place.name}" 
                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 loading="lazy"
-                onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800';"
+                onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800';" decoding="async"
               />
               <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-950/80 text-white backdrop-blur-sm">
                 ${place.priceRange}
@@ -643,16 +654,28 @@ function setupListFilterListeners() {
     });
   });
 
-  // 3. Search Query Input (debounced)
+  // 3. Search Query Input (300ms debounced + AbortController cancellation)
   const searchInput = document.getElementById("discover-search-input");
   if (searchInput) {
-    let timer = null;
+    const runSearch =
+      typeof createDebouncedAbortableSearch === "function"
+        ? createDebouncedAbortableSearch((signal, value) => {
+            DiscoverState.searchQuery = value;
+            return loadAndRenderRankedPlaces(signal);
+          }, 300)
+        : (() => {
+            let timer = null;
+            return (value) => {
+              clearTimeout(timer);
+              timer = setTimeout(() => {
+                DiscoverState.searchQuery = value;
+                loadAndRenderRankedPlaces();
+              }, 300);
+            };
+          })();
+
     searchInput.addEventListener("input", (e) => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        DiscoverState.searchQuery = e.target.value.trim();
-        loadAndRenderRankedPlaces();
-      }, 250);
+      runSearch(e.target.value.trim());
     });
   }
 
@@ -798,7 +821,7 @@ async function loadAndRenderCityHighlights() {
                 alt="${place.name}" 
                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 loading="lazy"
-                onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800';"
+                onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800';" decoding="async"
               />
               <span class="absolute top-3 left-3 px-2.5 py-1 rounded-xl text-xs font-bold bg-slate-950/80 text-white backdrop-blur-md">
                 #${index + 1} in ${place.city}
@@ -1037,7 +1060,7 @@ function renderPlaceDetailView(place) {
               alt="${place.name}" 
               loading="lazy"
               class="w-full h-full object-cover transition-all duration-300"
-              onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800';"
+              onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800';" decoding="async"
             />
           </div>
 
@@ -1049,7 +1072,7 @@ function renderPlaceDetailView(place) {
                   type="button" 
                   onclick="swapDetailPhoto('${imgUrl}')" 
                   class="w-24 h-16 rounded-xl overflow-hidden border-2 border-transparent hover:border-indigo-500 focus:border-indigo-500 transition-all flex-shrink-0">
-                  <img src="${imgUrl}" alt="Photo ${i + 1}" loading="lazy" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800';">
+                  <img src="${imgUrl}" alt="Photo ${i + 1}" loading="lazy" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800';" decoding="async">
                 </button>
               `).join("")}
             </div>

@@ -1,6 +1,7 @@
 const crypto = require('crypto');
-const bcrypt = require('bcrypt');
 const { Resend } = require('resend');
+const { hashPassword, verifyPassword } = require('../utils/password');
+const { retryWithBackoff } = require('../utils/httpClient');
 const prisma = require('../config/db');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
@@ -9,7 +10,6 @@ const { createSessionAndIssueTokens } = require('./authController');
 const { SAFE_USER_SELECT } = require('../middlewares/authMiddleware');
 
 const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
-const OTP_SALT_ROUNDS = 10;
 
 let resendClient = process.env.RESEND_API_KEY
   ? new Resend(process.env.RESEND_API_KEY)
@@ -42,7 +42,7 @@ const verifyAndConsumeOtp = async (email, submittedOtp) => {
     throw new AppError('OTP is invalid or has expired. Please request a new code.', 400);
   }
 
-  const isMatch = await bcrypt.compare(submittedOtp, otpRecord.otpCode);
+  const isMatch = await verifyPassword(submittedOtp, otpRecord.otpCode);
   if (!isMatch) {
     throw new AppError('Invalid OTP code. Please check and try again.', 400);
   }
@@ -81,7 +81,7 @@ const sendOtp = asyncHandler(async (req, res, next) => {
   }
 
   const otpCode = crypto.randomInt(100000, 1000000).toString();
-  const hashedOtp = await bcrypt.hash(otpCode, OTP_SALT_ROUNDS);
+  const hashedOtp = await hashPassword(otpCode);
   const expiresAt = new Date(Date.now() + OTP_EXPIRY_MS);
 
   // Keep only one active OTP per email
@@ -101,25 +101,28 @@ const sendOtp = asyncHandler(async (req, res, next) => {
       throw new Error('RESEND_API_KEY is not configured.');
     }
 
-    const { error } = await resend.emails.send({
-      from: 'onboarding@resend.dev',
-      to: email,
-      subject: 'Your JhoomRahi Verification Code',
-      html: `
-        <div style="font-family: Inter, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px;">
-          <h2 style="margin: 0 0 12px; color: #4f46e5;">JhoomRahi Verification</h2>
-          <p style="color: #475569; font-size: 14px; line-height: 1.5;">
-            Use the 6-digit code below to verify your email address. This code is valid for <strong>10 minutes</strong>.
-          </p>
-          <div style="margin: 24px 0; padding: 16px; background: #f8fafc; border-radius: 12px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #0f172a;">
-            ${otpCode}
+    const { error } = await retryWithBackoff(
+      () => resend.emails.send({
+        from: 'onboarding@resend.dev',
+        to: email,
+        subject: 'Your JhoomRahi Verification Code',
+        html: `
+          <div style="font-family: Inter, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px;">
+            <h2 style="margin: 0 0 12px; color: #4f46e5;">JhoomRahi Verification</h2>
+            <p style="color: #475569; font-size: 14px; line-height: 1.5;">
+              Use the 6-digit code below to verify your email address. This code is valid for <strong>10 minutes</strong>.
+            </p>
+            <div style="margin: 24px 0; padding: 16px; background: #f8fafc; border-radius: 12px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #0f172a;">
+              ${otpCode}
+            </div>
+            <p style="color: #94a3b8; font-size: 12px; margin: 0;">
+              If you did not request this code, you can safely ignore this email.
+            </p>
           </div>
-          <p style="color: #94a3b8; font-size: 12px; margin: 0;">
-            If you did not request this code, you can safely ignore this email.
-          </p>
-        </div>
-      `,
-    });
+        `,
+      }),
+      { retries: 2, baseDelayMs: 200 }
+    );
 
     if (error) {
       throw new Error(error.message || 'Resend API returned an error');

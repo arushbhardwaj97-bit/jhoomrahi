@@ -12,7 +12,11 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "prisma db seed",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "prisma studio",
+    "ops:health": "node scripts/rollback.js --check",
+    "ops:rollback": "node scripts/rollback.js --rollback",
+    "ops:backup": "node scripts/backup-restore-check.js --backup",
+    "ops:backup:verify": "node scripts/backup-restore-check.js --verify"
   },
   "prisma": {
     "seed": "node prisma/seed.js"
@@ -26,7 +30,17 @@
   ],
   "license": "ISC",
   "dependencies": {
+    "@opentelemetry/api": "^1.9.1",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.57.2",
+    "@opentelemetry/instrumentation": "^0.57.2",
+    "@opentelemetry/instrumentation-express": "^0.46.0",
+    "@opentelemetry/instrumentation-http": "^0.57.2",
+    "@opentelemetry/resources": "^1.30.1",
+    "@opentelemetry/sdk-trace-base": "^1.30.1",
+    "@opentelemetry/sdk-trace-node": "^1.30.1",
+    "@opentelemetry/semantic-conventions": "^1.45.0",
     "@prisma/client": "^6.16.0",
+    "argon2": "^0.45.3",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -34,10 +48,14 @@
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.1.0",
+    "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.10.0",
     "nodemailer": "^10.6.6",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
     "resend": "^6.44.0",
+    "sharp": "^0.35.6",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
     "zod": "^3.24.2"

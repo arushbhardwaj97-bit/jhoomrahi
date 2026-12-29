@@ -1,5 +1,6 @@
 const express = require('express');
 const validate = require('../middlewares/validate');
+const { searchLimiter, writeLimiter } = require('../middlewares/rateLimiters');
 const { protect } = require('../middlewares/authMiddleware');
 const {
   tripIdParamSchema,
@@ -20,21 +21,22 @@ const {
 
 const router = express.Router();
 
-router.get('/', validate(tripQuerySchema, 'query'), getTrips);
+router.get('/', searchLimiter, validate(tripQuerySchema, 'query'), getTrips);
 router.get('/joined', protect, getJoinedTrips);
 router.get('/:id', validate(tripIdParamSchema, 'params'), getTripById);
 
-router.post('/', protect, validate(createTripSchema), createTrip);
+router.post('/', protect, writeLimiter, validate(createTripSchema), createTrip);
 router.put(
   '/:id',
   protect,
+  writeLimiter,
   validate(tripIdParamSchema, 'params'),
   validate(updateTripSchema),
   updateTrip
 );
-router.delete('/:id', protect, validate(tripIdParamSchema, 'params'), deleteTrip);
+router.delete('/:id', protect, writeLimiter, validate(tripIdParamSchema, 'params'), deleteTrip);
 
-router.post('/:id/join', protect, validate(tripIdParamSchema, 'params'), joinTrip);
-router.delete('/:id/leave', protect, validate(tripIdParamSchema, 'params'), leaveTrip);
+router.post('/:id/join', protect, writeLimiter, validate(tripIdParamSchema, 'params'), joinTrip);
+router.delete('/:id/leave', protect, writeLimiter, validate(tripIdParamSchema, 'params'), leaveTrip);
 
 module.exports = router;

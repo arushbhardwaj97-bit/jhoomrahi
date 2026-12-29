@@ -5,6 +5,15 @@ const { getPaginationParams, buildPaginationMeta } = require('../utils/paginatio
 const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
 const { assertOwnerOrAdmin } = require('../utils/ownership');
 const { calculateDistanceKm, isValidLatLng } = require('../utils/geo');
+const { getOrSetCache, buildCacheKey, cacheInvalidatePattern } = require('../utils/cache');
+const { processBodyImages } = require('../utils/uploadSecurity');
+
+const invalidatePgCaches = async () => {
+  await Promise.all([
+    cacheInvalidatePattern('jr:pgs:*'),
+    cacheInvalidatePattern('jr:discover:city:*'),
+  ]);
+};
 
 const normalizePgInput = (body = {}) => {
   const { image, ...rest } = body;
@@ -72,66 +81,88 @@ const getPGs = asyncHandler(async (req, res) => {
     ];
   }
 
-  const hasOrigin = isValidLatLng(lat, lng);
-  const needsGeoPostSort = hasOrigin && (sortBy === 'distance' || maxDistanceKm !== undefined);
+  const cacheKey = buildCacheKey('pgs:list', {
+    page, limit, search, city, area, type, gender, minRent, maxRent, amenity, verifiedOnly, lat, lng, maxDistanceKm, sortBy,
+  });
 
-  if (needsGeoPostSort) {
-    const allPgs = await prisma.pG.findMany({
-      where,
-      orderBy: SORT_MAP.newest,
-      include: { owner: { select: PUBLIC_USER_SELECT } },
-    });
+  const { value: responseData, hit } = await getOrSetCache(cacheKey, 120, async () => {
+    const hasOrigin = isValidLatLng(lat, lng);
+    const needsGeoPostSort = hasOrigin && (sortBy === 'distance' || maxDistanceKm !== undefined);
 
-    let enriched = allPgs.map((pg) => ({
-      ...pg,
-      distanceKm: calculateDistanceKm(lat, lng, pg.latitude, pg.longitude),
-    }));
+    if (needsGeoPostSort) {
+      // Bound geo scan using a safe lat/lng bounding box + hard take cap
+      const geoWhere = { ...where };
+      if (maxDistanceKm !== undefined) {
+        const latDelta = maxDistanceKm / 111;
+        const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180));
+        const lngDelta = maxDistanceKm / (111 * cosLat);
+        geoWhere.latitude = { gte: lat - latDelta, lte: lat + latDelta };
+        geoWhere.longitude = { gte: lng - lngDelta, lte: lng + lngDelta };
+      }
 
-    if (maxDistanceKm !== undefined) {
-      enriched = enriched.filter((pg) => pg.distanceKm !== null && pg.distanceKm <= maxDistanceKm);
-    }
-
-    if (sortBy === 'distance') {
-      enriched.sort((a, b) => {
-        if (a.distanceKm === null && b.distanceKm === null) return 0;
-        if (a.distanceKm === null) return 1;
-        if (b.distanceKm === null) return -1;
-        return a.distanceKm - b.distanceKm;
+      const allPgs = await prisma.pG.findMany({
+        where: geoWhere,
+        take: 500,
+        orderBy: SORT_MAP.newest,
+        include: { owner: { select: PUBLIC_USER_SELECT } },
       });
-    }
 
-    const total = enriched.length;
-    const paginated = enriched.slice(skip, skip + limit);
-
-    return res.status(200).json({
-      success: true,
-      data: { pgs: paginated },
-      pagination: buildPaginationMeta(page, limit, total),
-    });
-  }
-
-  const [rawPgs, total] = await prisma.$transaction([
-    prisma.pG.findMany({
-      where,
-      skip,
-      take: limit,
-      orderBy: SORT_MAP[sortBy] || SORT_MAP.newest,
-      include: { owner: { select: PUBLIC_USER_SELECT } },
-    }),
-    prisma.pG.count({ where }),
-  ]);
-
-  const pgs = hasOrigin
-    ? rawPgs.map((pg) => ({
+      let enriched = allPgs.map((pg) => ({
         ...pg,
         distanceKm: calculateDistanceKm(lat, lng, pg.latitude, pg.longitude),
-      }))
-    : rawPgs.map((pg) => ({ ...pg, distanceKm: null }));
+      }));
+
+      if (maxDistanceKm !== undefined) {
+        enriched = enriched.filter((pg) => pg.distanceKm !== null && pg.distanceKm <= maxDistanceKm);
+      }
+
+      if (sortBy === 'distance') {
+        enriched.sort((a, b) => {
+          if (a.distanceKm === null && b.distanceKm === null) return 0;
+          if (a.distanceKm === null) return 1;
+          if (b.distanceKm === null) return -1;
+          return a.distanceKm - b.distanceKm;
+        });
+      }
+
+      const total = enriched.length;
+      const paginated = enriched.slice(skip, skip + limit);
+
+      return {
+        data: { pgs: paginated },
+        pagination: buildPaginationMeta(page, limit, total),
+      };
+    }
+
+    const [rawPgs, total] = await prisma.$transaction([
+      prisma.pG.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: SORT_MAP[sortBy] || SORT_MAP.newest,
+        include: { owner: { select: PUBLIC_USER_SELECT } },
+      }),
+      prisma.pG.count({ where }),
+    ]);
+
+    const pgs = hasOrigin
+      ? rawPgs.map((pg) => ({
+          ...pg,
+          distanceKm: calculateDistanceKm(lat, lng, pg.latitude, pg.longitude),
+        }))
+      : rawPgs.map((pg) => ({ ...pg, distanceKm: null }));
+
+    return {
+      data: { pgs },
+      pagination: buildPaginationMeta(page, limit, total),
+    };
+  });
+
+  res.setHeader('X-Cache', hit ? 'HIT' : 'MISS');
 
   return res.status(200).json({
     success: true,
-    data: { pgs },
-    pagination: buildPaginationMeta(page, limit, total),
+    ...responseData,
   });
 });
 
@@ -141,15 +172,24 @@ const getPGs = asyncHandler(async (req, res) => {
  * @access  Private
  */
 const getMyPGs = asyncHandler(async (req, res) => {
-  const pgs = await prisma.pG.findMany({
-    where: { ownerId: req.user.id },
-    orderBy: { createdAt: 'desc' },
-    include: { owner: { select: PUBLIC_USER_SELECT } },
-  });
+  const { page, limit, skip } = getPaginationParams(req.query);
+  const where = { ownerId: req.user.id };
+
+  const [pgs, total] = await prisma.$transaction([
+    prisma.pG.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: { createdAt: 'desc' },
+      include: { owner: { select: PUBLIC_USER_SELECT } },
+    }),
+    prisma.pG.count({ where }),
+  ]);
 
   return res.status(200).json({
     success: true,
     data: { pgs },
+    pagination: buildPaginationMeta(page, limit, total),
   });
 });
 
@@ -180,7 +220,7 @@ const getPGById = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 const createPG = asyncHandler(async (req, res) => {
-  const pgData = normalizePgInput(req.body);
+  const pgData = await processBodyImages(normalizePgInput(req.body));
   const isAdmin = req.user.role === 'ADMIN';
   const pg = await prisma.pG.create({
     data: {
@@ -194,6 +234,8 @@ const createPG = asyncHandler(async (req, res) => {
     },
     include: { owner: { select: PUBLIC_USER_SELECT } },
   });
+
+  await invalidatePgCaches();
 
   return res.status(201).json({
     success: true,
@@ -221,13 +263,15 @@ const updatePG = asyncHandler(async (req, res, next) => {
 
   assertOwnerOrAdmin(existing.ownerId, req.user, 'PG listing');
 
-  const pgData = normalizePgInput(req.body);
+  const pgData = await processBodyImages(normalizePgInput(req.body));
 
   const pg = await prisma.pG.update({
     where: { id: req.params.id },
     data: pgData,
     include: { owner: { select: PUBLIC_USER_SELECT } },
   });
+
+  await invalidatePgCaches();
 
   return res.status(200).json({
     success: true,
@@ -254,6 +298,7 @@ const deletePG = asyncHandler(async (req, res, next) => {
   assertOwnerOrAdmin(existing.ownerId, req.user, 'PG listing');
 
   await prisma.pG.delete({ where: { id: req.params.id } });
+  await invalidatePgCaches();
 
   return res.status(200).json({
     success: true,
@@ -267,17 +312,26 @@ const deletePG = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 const getSavedPGs = asyncHandler(async (req, res) => {
-  const pgs = await prisma.pG.findMany({
-    where: {
-      savedBy: { some: { id: req.user.id } },
-    },
-    orderBy: { createdAt: 'desc' },
-    include: { owner: { select: PUBLIC_USER_SELECT } },
-  });
+  const { page, limit, skip } = getPaginationParams(req.query);
+  const where = {
+    savedBy: { some: { id: req.user.id } },
+  };
+
+  const [pgs, total] = await prisma.$transaction([
+    prisma.pG.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: { createdAt: 'desc' },
+      include: { owner: { select: PUBLIC_USER_SELECT } },
+    }),
+    prisma.pG.count({ where }),
+  ]);
 
   return res.status(200).json({
     success: true,
     data: { pgs },
+    pagination: buildPaginationMeta(page, limit, total),
   });
 });
 

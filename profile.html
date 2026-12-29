@@ -85,7 +85,7 @@
 
       <!-- User Profile Header in Drawer -->
       <div class="p-4 mx-4 mt-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-center gap-3" data-drawer-user-header>
-        <img :src="user.avatar" :alt="user.name" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy">
+        <img :src="user.avatar" :alt="user.name" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy" decoding="async">
         <div class="min-w-0 flex-1">
           <p class="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
             <span x-text="user.name">Member</span>
@@ -250,7 +250,7 @@
         <!-- User Profile Pill -->
         <div data-nav-auth-slot>
           <a href="profile.html" class="flex items-center gap-2.5 p-1.5 pr-3.5 rounded-2xl border border-indigo-400 dark:border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/40 shadow-xs shrink-0" aria-label="Current User Profile">
-            <img :src="user.avatar" :alt="user.name" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy">
+            <img :src="user.avatar" :alt="user.name" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy" decoding="async">
             <div class="text-left text-xs leading-tight">
               <p class="font-bold text-slate-900 dark:text-white flex items-center gap-1">
                 <span x-text="user.name.split(' ')[0]">Member</span>
@@ -305,7 +305,7 @@
               :alt="user.name" 
               class="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl object-cover border-4 border-white dark:border-slate-900 shadow-xl bg-indigo-50"
               onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';"
-              loading="lazy">
+              loading="lazy" decoding="async">
             <span class="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-lime-400 border-2 border-white dark:border-slate-900 shadow-sm" title="Online now"></span>
           </div>
 
@@ -511,7 +511,7 @@
                     :alt="item.title" 
                     class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600';"
-                    loading="lazy">
+                    loading="lazy" decoding="async">
                   <span class="absolute top-3 left-3 px-2.5 py-1 rounded-xl bg-slate-900/80 backdrop-blur-md text-white text-xs font-bold" x-text="item.rent"></span>
                   <button 
                     @click="removeSavedPG(item.id)" 
@@ -579,7 +579,7 @@
                     :alt="trip.title || trip.dest" 
                     class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600';"
-                    loading="lazy">
+                    loading="lazy" decoding="async">
                   <span class="absolute top-3 left-3 px-2.5 py-1 rounded-xl bg-lime-500 text-slate-900 text-xs font-bold" x-text="'Joined • ' + (trip.dates || 'Upcoming')"></span>
                   <button 
                     @click="leaveTrip(trip.id)" 
@@ -1030,7 +1030,7 @@
             <template x-for="req in connectionsData.receivedRequests" :key="req.id">
               <div class="card p-5 flex flex-col justify-between space-y-4 border border-slate-200/90 dark:border-slate-800/80">
                 <div class="flex items-start gap-3.5">
-                  <img :src="req.avatar" :alt="req.name" class="w-12 h-12 rounded-2xl object-cover ring-2 ring-lime-400/20 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=User&background=6366f1&color=fff';" loading="lazy">
+                  <img :src="req.avatar" :alt="req.name" class="w-12 h-12 rounded-2xl object-cover ring-2 ring-lime-400/20 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=User&background=6366f1&color=fff';" loading="lazy" decoding="async">
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center justify-between gap-1">
                       <div class="flex items-center gap-1 truncate">
@@ -1101,7 +1101,7 @@
           <template x-for="conn in connectionsData.connections" :key="conn.id">
             <div class="card p-4 space-y-3 flex flex-col justify-between">
               <div class="flex items-start gap-3">
-                <img :src="conn.avatar" :alt="conn.name" class="w-11 h-11 rounded-2xl object-cover ring-2 ring-slate-100 dark:ring-slate-800 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=User&background=6366f1&color=fff';" loading="lazy">
+                <img :src="conn.avatar" :alt="conn.name" class="w-11 h-11 rounded-2xl object-cover ring-2 ring-slate-100 dark:ring-slate-800 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=User&background=6366f1&color=fff';" loading="lazy" decoding="async">
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1 truncate">
                     <h4 class="font-bold text-sm text-slate-900 dark:text-white truncate" x-text="conn.name"></h4>

@@ -542,7 +542,7 @@ function renderRoommatesList() {
           <!-- Profile Head -->
           <div class="flex items-start gap-4 mb-4">
             <div class="relative flex-shrink-0">
-              <img src="${r.avatar}" alt="${r.name}" loading="lazy" class="w-16 h-16 sm:w-18 sm:h-18 rounded-2xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(r.name || 'User')}&background=6366f1&color=fff';">
+              <img src="${r.avatar}" alt="${r.name}" loading="lazy" class="w-16 h-16 sm:w-18 sm:h-18 rounded-2xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(r.name || 'User')}&background=6366f1&color=fff';" decoding="async">
               <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900" title="Active today"></span>
             </div>
             <div class="min-w-0 flex-1">
@@ -632,12 +632,31 @@ function setupRoommateFilterListeners() {
     });
   });
 
-  // Search input
+  // Search input (300ms debounced + AbortController cancellation)
   const searchInput = document.getElementById("roommate-search");
   if (searchInput) {
-    searchInput.addEventListener("input", debounce(() => {
-      renderRoommatesList();
-    }, 250));
+    const runDebouncedRoommateSearch =
+      typeof createDebouncedAbortableSearch === "function"
+        ? createDebouncedAbortableSearch(async (signal) => {
+            const query = searchInput.value.trim();
+            if (typeof getRoommates === "function") {
+              try {
+                const raw = await getRoommates(
+                  StayState.activeGenderTab,
+                  query ? { search: query, limit: 50 } : { limit: 50 },
+                  { signal }
+                );
+                if (!signal?.aborted) {
+                  StayState.roommates = raw.map(normalizeRoommate).filter(Boolean);
+                }
+              } catch (err) {
+                if (err?.name === "AbortError" || err?.isAborted) return;
+              }
+            }
+            if (!signal?.aborted) renderRoommatesList();
+          }, 300)
+        : debounce(renderRoommatesList, 300);
+    searchInput.addEventListener("input", runDebouncedRoommateSearch);
   }
 
   // City and budget dropdowns
@@ -960,7 +979,7 @@ function openBreakdownModal(roommateId) {
 
   content.innerHTML = `
     <div class="flex items-center gap-4 mb-6">
-      <img src="${r.avatar}" alt="${r.name}" loading="lazy" class="w-16 h-16 rounded-2xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(r.name || 'User')}&background=6366f1&color=fff';">
+      <img src="${r.avatar}" alt="${r.name}" loading="lazy" class="w-16 h-16 rounded-2xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(r.name || 'User')}&background=6366f1&color=fff';" decoding="async">
       <div>
         <h3 class="font-heading font-bold text-lg text-slate-900 dark:text-white">${r.name}</h3>
         <p class="text-xs text-indigo-600 dark:text-indigo-400 font-medium">${r.role} · ${r.city}</p>
@@ -1093,7 +1112,7 @@ function openConnectModal(roommateId) {
 
   content.innerHTML = `
     <div class="flex items-center gap-3.5 mb-4">
-      <img src="${r.avatar}" alt="${r.name}" loading="lazy" class="w-14 h-14 rounded-2xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(r.name || 'User')}&background=6366f1&color=fff';">
+      <img src="${r.avatar}" alt="${r.name}" loading="lazy" class="w-14 h-14 rounded-2xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(r.name || 'User')}&background=6366f1&color=fff';" decoding="async">
       <div>
         <h4 class="font-heading font-bold text-base text-slate-900 dark:text-white">Connect with ${r.name}</h4>
         <p class="text-xs text-indigo-600 dark:text-indigo-400 font-semibold">${score}% Compatibility · ${r.city}</p>
@@ -1379,7 +1398,7 @@ function renderPGListings() {
       <div class="card overflow-hidden flex flex-col group border border-slate-200 dark:border-slate-800 hover:shadow-xl transition-all duration-300">
         <!-- Image & Tags -->
         <div class="relative h-48 w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
-          <img src="${coverImg}" alt="${item.title}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800';">
+          <img src="${coverImg}" alt="${item.title}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800';" decoding="async">
           
           <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
             ${item.isVerified ? `<span class="badge verified text-[11px]"><i data-lucide="shield-check" class="w-3 h-3 mr-1"></i>Verified</span>` : ''}
@@ -1479,7 +1498,27 @@ function setupBrowseFilterListeners() {
 
   const searchInput = document.getElementById("browse-search");
   if (searchInput) {
-    searchInput.addEventListener("input", debounce(renderPGListings, 250));
+    const runDebouncedPgSearch =
+      typeof createDebouncedAbortableSearch === "function"
+        ? createDebouncedAbortableSearch(async (signal) => {
+            const query = searchInput.value.trim();
+            if (typeof getPGs === "function") {
+              try {
+                const raw = await getPGs(
+                  query ? { search: query, limit: 50 } : { limit: 50 },
+                  { signal }
+                );
+                if (!signal?.aborted) {
+                  StayState.pgs = raw.map(normalizePG).filter(Boolean);
+                }
+              } catch (err) {
+                if (err?.name === "AbortError" || err?.isAborted) return;
+              }
+            }
+            if (!signal?.aborted) renderPGListings();
+          }, 300)
+        : debounce(renderPGListings, 300);
+    searchInput.addEventListener("input", runDebouncedPgSearch);
   }
 }
 
@@ -1928,12 +1967,12 @@ function renderDetailView(item) {
     <!-- Photo Gallery Grid -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-3 rounded-3xl overflow-hidden mb-10 shadow-sm border border-slate-200 dark:border-slate-800">
       <div class="md:col-span-2 md:row-span-2 h-72 sm:h-96 relative group cursor-pointer" onclick="openPhotoViewer(0)">
-        <img id="detail-active-img" src="${images[0]}" alt="${item.title}" loading="lazy" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800';">
+        <img id="detail-active-img" src="${images[0]}" alt="${item.title}" loading="lazy" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800';" decoding="async">
         <div class="absolute inset-0 bg-black/10 group-hover:bg-black/0 transition-colors"></div>
       </div>
       ${images.slice(1, 4).map((img, idx) => `
         <div class="h-36 sm:h-48 relative group cursor-pointer" onclick="openPhotoViewer(${idx + 1})">
-          <img src="${img}" alt="${item.title}" loading="lazy" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800';">
+          <img src="${img}" alt="${item.title}" loading="lazy" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800';" decoding="async">
           <div class="absolute inset-0 bg-black/15 group-hover:bg-black/0 transition-colors"></div>
         </div>
       `).join('')}

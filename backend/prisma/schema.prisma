@@ -149,6 +149,7 @@ model User {
   @@index([city])
   @@index([role])
   @@index([isBanned])
+  @@index([createdAt])
 }
 
 model PG {
@@ -188,8 +189,12 @@ model PG {
   @@index([city, area])
   @@index([gender])
   @@index([rent])
+  @@index([rating])
   @@index([ownerId])
   @@index([moderationStatus])
+  @@index([moderationStatus, city, rent])
+  @@index([createdAt])
+  @@index([latitude, longitude])
 }
 
 model RoommateProfile {
@@ -221,6 +226,8 @@ model RoommateProfile {
   @@index([budget])
   @@index([sleepHabit, foodHabit, cleanliness])
   @@index([moderationStatus])
+  @@index([moderationStatus, city, budget])
+  @@index([createdAt])
 }
 
 model Trip {
@@ -256,9 +263,13 @@ model Trip {
   participants User[] @relation("TripParticipants")
 
   @@index([destination])
+  @@index([originCity])
   @@index([startDate])
   @@index([hostId])
   @@index([moderationStatus])
+  @@index([moderationStatus, startDate])
+  @@index([createdAt])
+  @@index([latitude, longitude])
 }
 
 model Community {
@@ -284,6 +295,8 @@ model Community {
   @@index([city])
   @@index([category])
   @@index([creatorId])
+  @@index([membersCount])
+  @@index([createdAt])
 }
 
 model CommunityPost {
@@ -306,6 +319,7 @@ model CommunityPost {
   @@index([communityId, createdAt])
   @@index([authorId])
   @@index([moderationStatus])
+  @@index([moderationStatus, createdAt])
 }
 
 model Chat {
@@ -360,6 +374,7 @@ model Connection {
   @@unique([senderId, receiverId])
   @@index([senderId, status])
   @@index([receiverId, status])
+  @@index([status, updatedAt])
 }
 
 model Place {
@@ -401,6 +416,8 @@ model Place {
   @@index([category, city])
   @@index([popularity])
   @@index([ratingPct])
+  @@index([createdAt])
+  @@index([latitude, longitude])
 }
 
 model PlaceVote {
@@ -444,6 +461,7 @@ model City {
 
   @@index([slug])
   @@index([state])
+  @@index([latitude, longitude])
 }
 
 model Locality {
@@ -467,6 +485,7 @@ model Locality {
 
   @@unique([cityId, name])
   @@index([cityId])
+  @@index([latitude, longitude])
 }
 
 model College {
@@ -489,6 +508,7 @@ model College {
 
   @@unique([cityId, name])
   @@index([cityId])
+  @@index([latitude, longitude])
 }
 
 model UserBlock {
@@ -542,6 +562,7 @@ model Notification {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, isRead, createdAt])
+  @@index([userId, createdAt])
 }
 
 model ChatSafetyEvent {

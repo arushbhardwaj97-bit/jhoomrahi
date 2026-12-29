@@ -35,9 +35,60 @@ function createChatSocket(options = {}) {
     ...options,
   });
 }
+let _csrfToken = null;
+function setCsrfToken(token) {
+  if (typeof token === "string" && token.trim()) {
+    _csrfToken = token.trim();
+    if (typeof window !== "undefined") window.__csrfToken = _csrfToken;
+  }
+}
+
+function getCsrfToken() {
+  if (_csrfToken) return _csrfToken;
+  if (typeof window !== "undefined" && window.__csrfToken) return window.__csrfToken;
+  if (typeof document !== "undefined" && document.cookie) {
+    const match = document.cookie.match(/(?:^|;\s*)csrfToken=([^;]+)/);
+    if (match) return decodeURIComponent(match[1]);
+  }
+  return null;
+}
+
+/**
+ * Debounced + AbortController-backed search helper to prevent stale request races.
+ * @param {(signal: AbortSignal, ...args: any[]) => Promise<any>} fn
+ * @param {number} [delayMs=300]
+ */
+function createDebouncedAbortableSearch(fn, delayMs = 300) {
+  let timer = null;
+  let controller = null;
+  const run = (...args) => {
+    if (timer) clearTimeout(timer);
+    if (controller) {
+      controller.abort();
+      controller = null;
+    }
+    timer = setTimeout(() => {
+      controller = typeof AbortController === "function" ? new AbortController() : null;
+      const signal = controller ? controller.signal : undefined;
+      Promise.resolve(fn(signal, ...args)).catch((err) => {
+        if (err && (err.name === "AbortError" || err.isAborted)) return;
+      });
+    }, delayMs);
+  };
+  run.cancel = () => {
+    if (timer) clearTimeout(timer);
+    if (controller) {
+      controller.abort();
+      controller = null;
+    }
+  };
+  return run;
+}
+
 window.SOCKET_BASE_URL = SOCKET_BASE_URL;
 window.createChatSocket = createChatSocket;
 window.trySilentRefresh = trySilentRefresh;
+window.createDebouncedAbortableSearch = createDebouncedAbortableSearch;
 
 /**
  * Simulates network request latency before resolving provided mock payload.
@@ -127,8 +178,18 @@ async function trySilentRefresh() {
     refreshPromise = fetch(`${API_BASE_URL}/auth/refresh`, {
       method: "POST",
       credentials: "include",
+      headers: {
+        "X-Requested-With": "JhoomRahi",
+        ...(getCsrfToken() ? { "X-CSRF-Token": getCsrfToken() } : {}),
+      },
     })
-      .then((res) => res.ok)
+      .then(async (res) => {
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data?.data?.csrfToken) setCsrfToken(data.data.csrfToken);
+        }
+        return res.ok;
+      })
       .catch(() => false)
       .finally(() => {
         refreshPromise = null;
@@ -162,6 +223,17 @@ async function apiRequest(endpoint, options = {}) {
   } = options;
 
   const headers = { ...customHeaders };
+  const methodUpper = String(fetchOptions.method || "GET").toUpperCase();
+  const isStateChanging = ["POST", "PUT", "PATCH", "DELETE"].includes(methodUpper);
+  if (isStateChanging) {
+    if (!headers["X-Requested-With"]) {
+      headers["X-Requested-With"] = "JhoomRahi";
+    }
+    const csrfToken = getCsrfToken();
+    if (csrfToken && !headers["X-CSRF-Token"]) {
+      headers["X-CSRF-Token"] = csrfToken;
+    }
+  }
   if (body !== undefined && !(body instanceof FormData) && !headers["Content-Type"]) {
     headers["Content-Type"] = "application/json";
   }
@@ -175,6 +247,12 @@ async function apiRequest(endpoint, options = {}) {
       credentials: "include",
     });
   } catch (networkErr) {
+    if (networkErr && networkErr.name === "AbortError") {
+      const abortErr = new Error("Request aborted.");
+      abortErr.name = "AbortError";
+      abortErr.isAborted = true;
+      throw abortErr;
+    }
     const err = new Error(fallbackToast);
     err.cause = networkErr;
     err.isNetworkError = true;
@@ -205,6 +283,10 @@ async function apiRequest(endpoint, options = {}) {
   }
 
   const payload = await response.json().catch(() => null);
+
+  if (payload?.data?.csrfToken) {
+    setCsrfToken(payload.data.csrfToken);
+  }
 
   if (!response.ok) {
     const serverMessage =
@@ -491,7 +573,7 @@ async function getTrendingPlaces() {
  * @param {Object} [filters={}] - { search, city, area, type, gender, minRent, maxRent, amenity, verifiedOnly, sortBy, page, limit }
  * @returns {Promise<Array>} Array of PG objects
  */
-async function getPGs(filters = {}) {
+async function getPGs(filters = {}, requestOptions = {}) {
   if (USE_MOCK) return mockFetch(typeof PGS !== "undefined" ? PGS : []);
 
   const normalized = { ...filters };
@@ -503,9 +585,10 @@ async function getPGs(filters = {}) {
 
   const qs = buildQueryString(normalized);
   try {
-    const res = await apiRequest(`/pgs${qs}`, { method: "GET", silent: true });
+    const res = await apiRequest(`/pgs${qs}`, { method: "GET", silent: true, ...requestOptions });
     return res?.data?.pgs || [];
   } catch (firstErr) {
+    if (firstErr?.name === "AbortError" || firstErr?.isAborted) throw firstErr;
     // Retry once silently for Render cold-start / transient 502-504 blips
     const retryable = firstErr?.isNetworkError || [502, 503, 504].includes(firstErr?.status);
     if (retryable) {
@@ -514,6 +597,7 @@ async function getPGs(filters = {}) {
         method: "GET",
         silent: true,
         fallbackToast: "Failed to load stays. Please try again.",
+        ...requestOptions,
       });
       return res?.data?.pgs || [];
     }
@@ -649,7 +733,7 @@ async function deletePG(id) {
  * @param {Object} [filters={}] - { search, city, minBudget, maxBudget, sleepHabit, foodHabit, cleanliness, hasFlat, sortBy, page, limit }
  * @returns {Promise<Array>}
  */
-async function getRoommates(gender = "all", filters = {}) {
+async function getRoommates(gender = "all", filters = {}, requestOptions = {}) {
   if (USE_MOCK) return mockFetch(typeof ROOMMATES !== "undefined" ? ROOMMATES : []);
 
   const normalized = { ...filters };
@@ -659,7 +743,7 @@ async function getRoommates(gender = "all", filters = {}) {
   }
 
   const qs = buildQueryString(normalized);
-  const res = await apiRequest(`/roommates${qs}`, { method: "GET" });
+  const res = await apiRequest(`/roommates${qs}`, { method: "GET", ...requestOptions });
   return res?.data?.roommates || [];
 }
 
@@ -903,7 +987,7 @@ async function leaveTrip(id) {
  * @param {Object} [filters={}] - { search, priceLevel, tag, sortBy, page, limit }
  * @returns {Promise<Array>}
  */
-async function getPlaces(category = "all", city = "all", filters = {}) {
+async function getPlaces(category = "all", city = "all", filters = {}, requestOptions = {}) {
   const params = {
     category,
     city,
@@ -911,7 +995,7 @@ async function getPlaces(category = "all", city = "all", filters = {}) {
     ...filters,
   };
   const qs = buildQueryString(params);
-  const res = await apiRequest(`/discover/places${qs}`, { method: "GET" });
+  const res = await apiRequest(`/discover/places${qs}`, { method: "GET", ...requestOptions });
   const places = res?.data?.places || [];
   return Array.isArray(places) ? places.map(normalizePlace) : [];
 }

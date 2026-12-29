@@ -89,7 +89,7 @@
 
       <!-- User Profile Header in Drawer -->
       <div class="p-4 mx-4 mt-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-center gap-3" data-drawer-user-header>
-        <img :src="currentUser.avatar" :alt="currentUser.name" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy">
+        <img :src="currentUser.avatar" :alt="currentUser.name" class="w-10 h-10 rounded-xl object-cover shrink-0 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy" decoding="async">
         <div class="min-w-0 flex-1">
           <p class="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
             <span x-text="currentUser.name">Member</span>
@@ -264,7 +264,7 @@
         <!-- User Profile Pill -->
         <div data-nav-auth-slot>
           <a href="profile.html" class="flex items-center gap-2.5 p-1.5 pr-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-400 dark:hover:border-indigo-500 transition-colors shadow-sm shrink-0" aria-label="User Profile">
-            <img :src="currentUser.avatar" :alt="currentUser.name" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy">
+            <img :src="currentUser.avatar" :alt="currentUser.name" class="w-8 h-8 rounded-xl object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';" loading="lazy" decoding="async">
             <div class="text-left text-xs leading-tight">
               <p class="font-bold text-slate-900 dark:text-white flex items-center gap-1">
                 <span x-text="currentUser.firstName">Member</span>
@@ -529,7 +529,7 @@
             <a :href="'chat.html?id=' + chat.id" class="flex items-center justify-between p-3 sm:p-4 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors group">
               <div class="flex items-center gap-3.5 min-w-0">
                 <div class="relative flex-shrink-0">
-                  <img :src="chat.avatar" :alt="chat.name" class="w-12 h-12 rounded-2xl object-cover" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Chat&background=6366f1&color=fff';">
+                  <img :src="chat.avatar" :alt="chat.name" class="w-12 h-12 rounded-2xl object-cover" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Chat&background=6366f1&color=fff';" decoding="async">
                   <span x-show="chat.online" class="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900"></span>
                 </div>
                 <div class="min-w-0">
@@ -573,7 +573,7 @@
           </template>
           <template x-for="comm in communityHighlights" :key="comm.id">
             <a href="community.html" class="flex items-start gap-3 p-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
-              <img :src="comm.avatar" :alt="comm.name" class="w-10 h-10 rounded-xl object-cover flex-shrink-0" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Community&background=6366f1&color=fff';">
+              <img :src="comm.avatar" :alt="comm.name" class="w-10 h-10 rounded-xl object-cover flex-shrink-0" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Community&background=6366f1&color=fff';" decoding="async">
               <div class="min-w-0 flex-1">
                 <p class="text-sm font-bold text-slate-900 dark:text-white truncate" x-text="comm.name"></p>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1" x-text="comm.description"></p>

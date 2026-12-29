@@ -1,4 +1,9 @@
-const bcrypt = require('bcrypt');
+const {
+  hashPassword,
+  verifyPasswordWithMigration,
+} = require('../utils/password');
+const { issueCsrfCookie } = require('../middlewares/csrfMiddleware');
+const { logger } = require('../utils/logger');
 const prisma = require('../config/db');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
@@ -14,8 +19,6 @@ const {
 } = require('../utils/jwt');
 const { SAFE_USER_SELECT } = require('../middlewares/authMiddleware');
 const { disconnectUserSessions } = require('../socket');
-
-const BCRYPT_SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS) || 12;
 
 const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
 const normalizeSecurityAnswer = (answer) => String(answer || '').trim().toLowerCase();
@@ -65,8 +68,9 @@ const createSessionAndIssueTokens = async (req, res, user) => {
   const accessToken = generateAccessToken(tokenUser, session.id);
   const refreshToken = generateRefreshToken(tokenUser, session.id);
   setAuthCookies(res, accessToken, refreshToken);
+  const csrfToken = issueCsrfCookie(res, req.cookies?.csrfToken);
 
-  return session;
+  return { session, csrfToken };
 };
 
 /**
@@ -106,9 +110,9 @@ const register = asyncHandler(async (req, res, next) => {
   const safeRole = ALLOWED_SELF_REGISTER_ROLES.includes(requestedRole) ? requestedRole : 'STUDENT';
 
   const [hashedPassword, hashedAnswer1, hashedAnswer2] = await Promise.all([
-    bcrypt.hash(password, BCRYPT_SALT_ROUNDS),
-    bcrypt.hash(normalizeSecurityAnswer(securityAnswer1), BCRYPT_SALT_ROUNDS),
-    bcrypt.hash(normalizeSecurityAnswer(securityAnswer2), BCRYPT_SALT_ROUNDS),
+    hashPassword(password),
+    hashPassword(normalizeSecurityAnswer(securityAnswer1)),
+    hashPassword(normalizeSecurityAnswer(securityAnswer2)),
   ]);
 
   const user = await prisma.user.create({
@@ -127,12 +131,12 @@ const register = asyncHandler(async (req, res, next) => {
     select: SAFE_USER_SELECT,
   });
 
-  await createSessionAndIssueTokens(req, res, user);
+  const { csrfToken } = await createSessionAndIssueTokens(req, res, user);
 
   return res.status(201).json({
     success: true,
     message: 'Account registered successfully.',
-    data: { user },
+    data: { user, csrfToken },
   });
 });
 
@@ -159,8 +163,8 @@ const login = asyncHandler(async (req, res, next) => {
     return next(new AppError('Invalid email or password.', 401));
   }
 
-  const isPasswordValid = await bcrypt.compare(password, userRecord.password);
-  if (!isPasswordValid) {
+  const passwordCheck = await verifyPasswordWithMigration(password, userRecord.password);
+  if (!passwordCheck.valid) {
     return next(new AppError('Invalid email or password.', 401));
   }
 
@@ -173,14 +177,34 @@ const login = asyncHandler(async (req, res, next) => {
     );
   }
 
+  // Transparent migration: upgrade legacy bcrypt or outdated Argon2 hashes to current Argon2id params
+  if (passwordCheck.needsRehash) {
+    try {
+      const upgradedHash = await hashPassword(password);
+      await prisma.user.update({
+        where: { id: userRecord.id },
+        data: { password: upgradedHash },
+      });
+      logger.info(
+        { userId: userRecord.id, fromAlgorithm: passwordCheck.algorithm },
+        'Transparently rehashed user password to Argon2id.'
+      );
+    } catch (rehashErr) {
+      logger.warn(
+        { userId: userRecord.id, err: rehashErr.message },
+        'Failed to transparently rehash password to Argon2id; login proceeded.'
+      );
+    }
+  }
+
   const { password: _removed, ...user } = userRecord;
 
-  await createSessionAndIssueTokens(req, res, user);
+  const { csrfToken } = await createSessionAndIssueTokens(req, res, user);
 
   return res.status(200).json({
     success: true,
     message: 'Logged in successfully.',
-    data: { user },
+    data: { user, csrfToken },
   });
 });
 
@@ -235,11 +259,12 @@ const refresh = asyncHandler(async (req, res, next) => {
   const newAccessToken = generateAccessToken(session.user, session.id);
   const newRefreshToken = generateRefreshToken(session.user, session.id);
   setAuthCookies(res, newAccessToken, newRefreshToken);
+  const csrfToken = issueCsrfCookie(res, req.cookies?.csrfToken);
 
   return res.status(200).json({
     success: true,
     message: 'Session refreshed successfully.',
-    data: { user: session.user },
+    data: { user: session.user, csrfToken },
   });
 });
 
@@ -338,15 +363,25 @@ const verifySecurityAnswers = asyncHandler(async (req, res, next) => {
     return next(new AppError('Unable to verify security questions for this account.', 400));
   }
 
-  const [isAnswer1Valid, isAnswer2Valid] = await Promise.all([
-    bcrypt.compare(normalizeSecurityAnswer(securityAnswer1), user.securityAnswer1),
-    bcrypt.compare(normalizeSecurityAnswer(securityAnswer2), user.securityAnswer2),
+  const normA1 = normalizeSecurityAnswer(securityAnswer1);
+  const normA2 = normalizeSecurityAnswer(securityAnswer2);
+  const [check1, check2] = await Promise.all([
+    verifyPasswordWithMigration(normA1, user.securityAnswer1),
+    verifyPasswordWithMigration(normA2, user.securityAnswer2),
   ]);
 
-  if (!isAnswer1Valid || !isAnswer2Valid) {
+  if (!check1.valid || !check2.valid) {
     return next(
       new AppError('One or both security answers are incorrect. Please try again.', 401)
     );
+  }
+
+  // Transparently migrate legacy bcrypt security answers to Argon2id
+  if (check1.needsRehash || check2.needsRehash) {
+    const updateData = {};
+    if (check1.needsRehash) updateData.securityAnswer1 = await hashPassword(normA1);
+    if (check2.needsRehash) updateData.securityAnswer2 = await hashPassword(normA2);
+    await prisma.user.update({ where: { id: user.id }, data: updateData }).catch(() => {});
   }
 
   const resetToken = generatePasswordResetToken(user);
@@ -377,7 +412,7 @@ const resetPassword = asyncHandler(async (req, res, next) => {
     return next(new AppError('Invalid or expired password reset session.', 401));
   }
 
-  const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
+  const hashedPassword = await hashPassword(newPassword);
 
   await prisma.$transaction([
     prisma.user.update({

@@ -4,6 +4,8 @@ const asyncHandler = require('../utils/asyncHandler');
 const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
 const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
 const { assertOwnerOrAdmin } = require('../utils/ownership');
+const { processBodyImages } = require('../utils/uploadSecurity');
+const { cacheInvalidatePattern } = require('../utils/cache');
 
 const SORT_MAP = {
   popular: { membersCount: 'desc' },
@@ -95,9 +97,10 @@ const getCommunityById = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 const createCommunity = asyncHandler(async (req, res) => {
+  const cleanBody = await processBodyImages(req.body);
   const community = await prisma.community.create({
     data: {
-      ...req.body,
+      ...cleanBody,
       creatorId: req.user.id,
       membersCount: 1,
       members: {
@@ -294,16 +297,24 @@ const getCommunityPosts = asyncHandler(async (req, res, next) => {
     return next(new AppError('Community not found.', 404));
   }
 
-  const posts = await prisma.communityPost.findMany({
-    where: { communityId: req.params.id, moderationStatus: 'APPROVED' },
-    orderBy: { createdAt: 'desc' },
-    take: 50,
-    include: { author: { select: PUBLIC_USER_SELECT } },
-  });
+  const { page, limit, skip } = getPaginationParams(req.query);
+  const where = { communityId: req.params.id, moderationStatus: 'APPROVED' };
+
+  const [posts, total] = await prisma.$transaction([
+    prisma.communityPost.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take: limit,
+      include: { author: { select: PUBLIC_USER_SELECT } },
+    }),
+    prisma.communityPost.count({ where }),
+  ]);
 
   return res.status(200).json({
     success: true,
     data: { posts },
+    pagination: buildPaginationMeta(page, limit, total),
   });
 });
 
@@ -322,7 +333,8 @@ const createCommunityPost = asyncHandler(async (req, res, next) => {
     return next(new AppError('Community not found.', 404));
   }
 
-  const { content, tags, image, images } = req.body;
+  const cleanBody = await processBodyImages(req.body);
+  const { content, tags, image, images } = cleanBody;
   const resolvedImage = image || (Array.isArray(images) && images.length > 0 ? images[0] : null);
 
   const post = await prisma.communityPost.create({
@@ -337,6 +349,7 @@ const createCommunityPost = asyncHandler(async (req, res, next) => {
       author: { select: PUBLIC_USER_SELECT },
     },
   });
+  await cacheInvalidatePattern(`jr:community:posts:*${req.params.id}*`);
 
   return res.status(201).json({
     success: true,
@@ -398,11 +411,13 @@ const updateCommunityPost = asyncHandler(async (req, res, next) => {
 
   assertOwnerOrAdmin(existing.authorId, req.user, 'community post');
 
+  const cleanBody = await processBodyImages(req.body);
   const post = await prisma.communityPost.update({
     where: { id: existing.id },
-    data: req.body,
+    data: cleanBody,
     include: { author: { select: PUBLIC_USER_SELECT } },
   });
+  await cacheInvalidatePattern(`jr:community:posts:*${req.params.id}*`);
 
   return res.status(200).json({
     success: true,
@@ -432,6 +447,7 @@ const deleteCommunityPost = asyncHandler(async (req, res, next) => {
   assertOwnerOrAdmin(existing.authorId, req.user, 'community post');
 
   await prisma.communityPost.delete({ where: { id: existing.id } });
+  await cacheInvalidatePattern(`jr:community:posts:*${req.params.id}*`);
 
   return res.status(200).json({
     success: true,

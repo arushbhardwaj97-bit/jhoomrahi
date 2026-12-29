@@ -3,6 +3,8 @@ const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
 const { createNotification } = require('../utils/notifications');
+const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
+const { cacheInvalidatePattern } = require('../utils/cache');
 
 /**
  * @desc    Overview stats for Admin & Moderation dashboard
@@ -59,24 +61,28 @@ const getAdminStats = asyncHandler(async (req, res) => {
 const getModerationQueue = asyncHandler(async (req, res) => {
   const statusFilter = req.query.status;
   const pgWhere = statusFilter ? { moderationStatus: statusFilter } : {};
+  const { page, limit, skip } = getPaginationParams(req.query);
 
   const [pgs, trips, posts, reports, safetyEvents] = await prisma.$transaction([
     prisma.pG.findMany({
       where: pgWhere,
       orderBy: [{ moderationStatus: 'asc' }, { createdAt: 'desc' }],
-      take: 50,
+      skip,
+      take: limit,
       include: { owner: { select: PUBLIC_USER_SELECT } },
     }),
     prisma.trip.findMany({
       where: pgWhere,
       orderBy: [{ moderationStatus: 'asc' }, { createdAt: 'desc' }],
-      take: 50,
+      skip,
+      take: limit,
       include: { host: { select: PUBLIC_USER_SELECT } },
     }),
     prisma.communityPost.findMany({
       where: pgWhere,
       orderBy: [{ moderationStatus: 'asc' }, { createdAt: 'desc' }],
-      take: 50,
+      skip,
+      take: limit,
       include: {
         author: { select: PUBLIC_USER_SELECT },
         community: { select: { id: true, name: true } },
@@ -84,12 +90,14 @@ const getModerationQueue = asyncHandler(async (req, res) => {
     }),
     prisma.report.findMany({
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
-      take: 50,
+      skip,
+      take: limit,
       include: { reporter: { select: PUBLIC_USER_SELECT } },
     }),
     prisma.chatSafetyEvent.findMany({
       orderBy: { createdAt: 'desc' },
-      take: 50,
+      skip,
+      take: limit,
       include: { user: { select: { id: true, name: true, email: true, warningCount: true, isBanned: true } } },
     }),
   ]);
@@ -97,6 +105,7 @@ const getModerationQueue = asyncHandler(async (req, res) => {
   return res.status(200).json({
     success: true,
     data: { pgs, trips, posts, reports, safetyEvents },
+    pagination: buildPaginationMeta(page, limit, Math.max(pgs.length, trips.length, posts.length, reports.length, safetyEvents.length) + skip),
   });
 });
 
@@ -135,6 +144,11 @@ const moderatePG = asyncHandler(async (req, res, next) => {
     data,
     include: { owner: { select: PUBLIC_USER_SELECT } },
   });
+
+  await Promise.all([
+    cacheInvalidatePattern('jr:pgs:*'),
+    cacheInvalidatePattern('jr:discover:city:*'),
+  ]);
 
   if (req.body.moderationStatus === 'APPROVED') {
     await createNotification(prisma, {
@@ -293,6 +307,7 @@ const updateReport = asyncHandler(async (req, res, next) => {
  * @access  Admin
  */
 const getAdminUsers = asyncHandler(async (req, res) => {
+  const { page, limit, skip } = getPaginationParams(req.query);
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   const where = q
     ? {
@@ -304,28 +319,33 @@ const getAdminUsers = asyncHandler(async (req, res) => {
       }
     : {};
 
-  const users = await prisma.user.findMany({
-    where,
-    take: 50,
-    orderBy: [{ isBanned: 'desc' }, { warningCount: 'desc' }, { createdAt: 'desc' }],
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      city: true,
-      isVerified: true,
-      trustScore: true,
-      warningCount: true,
-      isBanned: true,
-      banReason: true,
-      createdAt: true,
-    },
-  });
+  const [users, total] = await prisma.$transaction([
+    prisma.user.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: [{ isBanned: 'desc' }, { warningCount: 'desc' }, { createdAt: 'desc' }],
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        city: true,
+        isVerified: true,
+        trustScore: true,
+        warningCount: true,
+        isBanned: true,
+        banReason: true,
+        createdAt: true,
+      },
+    }),
+    prisma.user.count({ where }),
+  ]);
 
   return res.status(200).json({
     success: true,
     data: { users },
+    pagination: buildPaginationMeta(page, limit, total),
   });
 });
 

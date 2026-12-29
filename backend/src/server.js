@@ -1,9 +1,15 @@
 require('dotenv').config();
 
+// Initialize OpenTelemetry tracing BEFORE loading Express/HTTP/Prisma
+const { initTracing, shutdownTracing } = require('./utils/tracing');
+initTracing();
+
 const http = require('http');
 const app = require('./app');
 const prisma = require('./config/db');
 const { initSocket } = require('./socket');
+const { initRedis, closeRedis } = require('./utils/cache');
+const { logger, captureException } = require('./utils/logger');
 
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -18,33 +24,52 @@ const validateEnv = () => {
 
 let server;
 let io;
+let shuttingDown = false;
 
 const shutdown = async (signal, exitCode = 0) => {
-  console.log(`\n[Server] Received ${signal}. Shutting down gracefully...`);
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, 'Shutdown signal received; draining connections.');
 
-  if (io) {
-    io.close();
-  }
+  const forceExitTimer = setTimeout(() => {
+    logger.error('Graceful shutdown timed out; forcing exit.');
+    process.exit(exitCode || 1);
+  }, 10000);
+  if (typeof forceExitTimer.unref === 'function') forceExitTimer.unref();
 
-  if (server) {
-    server.close(async () => {
-      await prisma.$disconnect();
-      console.log('[Server] HTTP server, Socket.io, and database connections closed.');
-      process.exit(exitCode);
-    });
-  } else {
-    await prisma.$disconnect();
+  try {
+    if (io) {
+      io.close();
+    }
+
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+
+    await Promise.allSettled([
+      closeRedis(),
+      prisma.$disconnect(),
+      shutdownTracing(),
+    ]);
+
+    logger.info('HTTP server, Socket.io, Redis, Prisma, and tracing shut down cleanly.');
     process.exit(exitCode);
+  } catch (err) {
+    logger.error({ err: err.message }, 'Error during graceful shutdown.');
+    process.exit(1);
   }
 };
 
 process.on('uncaughtException', (err) => {
-  console.error('[Fatal] Uncaught Exception:', err);
+  captureException(err, { fatal: true, source: 'uncaughtException' });
   process.exit(1);
 });
 
 process.on('unhandledRejection', (err) => {
-  console.error('[Fatal] Unhandled Rejection:', err);
+  captureException(err instanceof Error ? err : new Error(String(err)), {
+    fatal: true,
+    source: 'unhandledRejection',
+  });
   shutdown('unhandledRejection', 1);
 });
 
@@ -55,20 +80,26 @@ const startServer = async () => {
   try {
     validateEnv();
     await prisma.$connect();
-    console.log('[Database] Connected to PostgreSQL via Prisma.');
+    logger.info('Connected to PostgreSQL via Prisma.');
+
+    // Optional Redis cache (gracefully skipped if REDIS_URL not set or unavailable)
+    initRedis();
 
     server = http.createServer(app);
+    server.keepAliveTimeout = 65000;
+    server.headersTimeout = 66000;
     io = initSocket(server);
-    console.log('[Socket] Socket.io server initialized.');
+    logger.info('Socket.io server initialized.');
 
     server.listen(PORT, () => {
-      console.log(
-        `[Server] JhoomRahi API & WebSockets running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`
+      logger.info(
+        { port: PORT, env: process.env.NODE_ENV || 'development' },
+        'JhoomRahi API & WebSockets server listening.'
       );
     });
   } catch (err) {
-    console.error('[Startup Error]', err.message);
-    await prisma.$disconnect();
+    captureException(err, { source: 'startServer' });
+    await prisma.$disconnect().catch(() => {});
     process.exit(1);
   }
 };

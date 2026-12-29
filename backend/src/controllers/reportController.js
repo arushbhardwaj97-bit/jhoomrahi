@@ -1,6 +1,7 @@
 const prisma = require('../config/db');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
+const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
 
 /**
  * @desc    Submit a safety/content report (user, listing, trip, roommate, post, message)
@@ -38,15 +39,23 @@ const createReport = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 const getMyReports = asyncHandler(async (req, res) => {
-  const reports = await prisma.report.findMany({
-    where: { reporterId: req.user.id },
-    orderBy: { createdAt: 'desc' },
-    take: 50,
-  });
+  const { page, limit, skip } = getPaginationParams(req.query);
+  const where = { reporterId: req.user.id };
+
+  const [reports, total] = await prisma.$transaction([
+    prisma.report.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take: limit,
+    }),
+    prisma.report.count({ where }),
+  ]);
 
   return res.status(200).json({
     success: true,
     data: { reports },
+    pagination: buildPaginationMeta(page, limit, total),
   });
 });
 

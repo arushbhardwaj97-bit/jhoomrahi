@@ -5,6 +5,7 @@ const { getPaginationParams, buildPaginationMeta } = require('../utils/paginatio
 const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
 const { assertOwnerOrAdmin } = require('../utils/ownership');
 const { createNotification } = require('../utils/notifications');
+const { processBodyImages } = require('../utils/uploadSecurity');
 
 const normalizeTripInput = (body = {}) => {
   const { image, images, ...rest } = body;
@@ -78,24 +79,33 @@ const getTrips = asyncHandler(async (req, res) => {
  * @access  Private
  */
 const getJoinedTrips = asyncHandler(async (req, res) => {
-  const trips = await prisma.trip.findMany({
-    where: {
-      OR: [
-        { hostId: req.user.id },
-        { participants: { some: { id: req.user.id } } },
-      ],
-    },
-    orderBy: { startDate: 'asc' },
-    include: {
-      host: { select: PUBLIC_USER_SELECT },
-      participants: { select: PUBLIC_USER_SELECT },
-      _count: { select: { participants: true } },
-    },
-  });
+  const { page, limit, skip } = getPaginationParams(req.query);
+  const where = {
+    OR: [
+      { hostId: req.user.id },
+      { participants: { some: { id: req.user.id } } },
+    ],
+  };
+
+  const [trips, total] = await prisma.$transaction([
+    prisma.trip.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: { startDate: 'asc' },
+      include: {
+        host: { select: PUBLIC_USER_SELECT },
+        participants: { select: PUBLIC_USER_SELECT },
+        _count: { select: { participants: true } },
+      },
+    }),
+    prisma.trip.count({ where }),
+  ]);
 
   return res.status(200).json({
     success: true,
     data: { trips },
+    pagination: buildPaginationMeta(page, limit, total),
   });
 });
 
@@ -129,7 +139,7 @@ const getTripById = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 const createTrip = asyncHandler(async (req, res) => {
-  const tripData = normalizeTripInput(req.body);
+  const tripData = await processBodyImages(normalizeTripInput(req.body));
   const trip = await prisma.trip.create({
     data: {
       ...tripData,
@@ -174,7 +184,7 @@ const updateTrip = asyncHandler(async (req, res, next) => {
     return next(new AppError('End date must be on or after start date.', 400));
   }
 
-  const tripData = normalizeTripInput(req.body);
+  const tripData = await processBodyImages(normalizeTripInput(req.body));
 
   const trip = await prisma.trip.update({
     where: { id: req.params.id },

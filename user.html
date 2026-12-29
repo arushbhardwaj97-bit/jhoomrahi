@@ -86,7 +86,7 @@
         <section class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
             <div class="flex items-start sm:items-center gap-4 sm:gap-5">
-              <img :src="profile.user.avatar || fallbackAvatar(profile.user.name)" :alt="profile.user.name" class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-indigo-100 dark:border-indigo-900 shrink-0">
+              <img :src="profile.user.avatar || fallbackAvatar(profile.user.name)" :alt="profile.user.name" class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-indigo-100 dark:border-indigo-900 shrink-0" loading="lazy" decoding="async">
               <div class="space-y-1.5 min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
                   <h1 class="font-heading font-bold text-2xl sm:text-3xl truncate" x-text="profile.user.name"></h1>
@@ -196,7 +196,7 @@
               <template x-for="person in profile.connections" :key="person.id">
                 <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between gap-3">
                   <a :href="'user.html?id=' + encodeURIComponent(person.id)" class="flex items-center gap-3 min-w-0 flex-1 group">
-                    <img :src="person.avatar || fallbackAvatar(person.name)" :alt="person.name" class="w-11 h-11 rounded-xl object-cover shrink-0">
+                    <img :src="person.avatar || fallbackAvatar(person.name)" :alt="person.name" class="w-11 h-11 rounded-xl object-cover shrink-0" loading="lazy" decoding="async">
                     <div class="min-w-0">
                       <p class="font-semibold text-sm truncate group-hover:text-indigo-600 flex items-center gap-1">
                         <span x-text="person.name"></span>
@@ -228,7 +228,7 @@
             <div x-show="tab === 'listings'" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <template x-for="pg in profile.ownedPGs" :key="pg.id">
                 <a :href="'stay/detail.html?id=' + encodeURIComponent(pg.id)" class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden hover:shadow-md transition-shadow">
-                  <img :src="(pg.images && pg.images[0]) || 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600'" class="w-full h-40 object-cover" :alt="pg.title">
+                  <img :src="(pg.images && pg.images[0]) || 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600'" class="w-full h-40 object-cover" :alt="pg.title" loading="lazy" decoding="async">
                   <div class="p-4 space-y-1">
                     <div class="flex items-center justify-between gap-2">
                       <span class="font-semibold text-sm truncate" x-text="pg.title"></span>
@@ -249,7 +249,7 @@
             <div x-show="tab === 'trips'" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <template x-for="trip in profile.hostedTrips" :key="trip.id">
                 <a :href="'travel/detail.html?id=' + encodeURIComponent(trip.id)" class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden hover:shadow-md transition-shadow">
-                  <img :src="trip.coverImage || 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=600'" class="w-full h-36 object-cover" :alt="trip.title">
+                  <img :src="trip.coverImage || 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=600'" class="w-full h-36 object-cover" :alt="trip.title" loading="lazy" decoding="async">
                   <div class="p-4 space-y-1">
                     <p class="font-semibold text-sm truncate" x-text="trip.title"></p>
                     <p class="text-xs text-slate-500" x-text="trip.destination"></p>
