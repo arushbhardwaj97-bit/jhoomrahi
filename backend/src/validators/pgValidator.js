@@ -1,9 +1,10 @@
 const { z } = require('zod');
 const { paginationFields } = require('../utils/pagination');
 const { imageStringSchema } = require('../utils/imageSchema');
+const { safeIdSchema } = require('../utils/idSchema');
 
 const pgIdParamSchema = z.object({
-  id: z.string().uuid('Invalid PG ID format.'),
+  id: safeIdSchema('PG ID'),
 });
 
 const createPgSchema = z

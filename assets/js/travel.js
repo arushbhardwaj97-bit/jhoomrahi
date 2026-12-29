@@ -607,10 +607,10 @@ function renderFeedTrips() {
         </div>
 
         <div class="flex items-center justify-between pt-1">
-          <div class="text-[11px] text-slate-500 flex items-center gap-1.5 min-w-0">
+          <a href="${t.host.id ? `../user.html?id=${encodeURIComponent(t.host.id)}` : '#'}" class="text-[11px] text-slate-500 hover:text-indigo-600 flex items-center gap-1.5 min-w-0">
             <img src="${escapeTravelHtml(t.host.avatar)}" alt="${escapeTravelHtml(t.host.name)}" loading="lazy" class="w-5 h-5 rounded-full object-cover shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(t.host.name || "Host")}&background=6366f1&color=fff';">
-            <span class="truncate max-w-[120px]">${escapeTravelHtml(t.host.name)}</span>
-          </div>
+            <span class="truncate max-w-[120px] font-medium">${escapeTravelHtml(t.host.name)}</span>
+          </a>
 
           <a href="detail.html?id=${encodeURIComponent(t.id)}" class="btn ${isJoined ? "bg-emerald-500 text-white" : "btn-primary"} text-xs py-1.5 px-3 rounded-xl flex items-center gap-1 shadow-xs">
             <span>${isJoined ? "In Squad ✓" : "View Squad"}</span>
@@ -950,14 +950,14 @@ function renderTripDetailView(t) {
   `).join("");
 
   const squadMembersHtml = (t.squad || []).map((m) => `
-    <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
+    <a href="${m.id ? `../user.html?id=${encodeURIComponent(m.id)}` : '#'}" class="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 hover:border-indigo-400 transition-colors">
       <img src="${escapeTravelHtml(m.avatar)}" alt="${escapeTravelHtml(m.name)}" loading="lazy" class="w-10 h-10 rounded-xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(m.name || "Traveler")}&background=6366f1&color=fff';">
       <div class="min-w-0 flex-1">
         <h4 class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeTravelHtml(m.name)}</h4>
-        <p class="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium truncate">${escapeTravelHtml(m.role)}</p>
+        <p class="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium truncate">${escapeTravelHtml(String(m.role || '').toUpperCase() === 'ADMIN' ? 'Member' : (m.role || 'Traveler'))}</p>
         <p class="text-[10px] text-slate-400 truncate">${escapeTravelHtml(m.city)}</p>
       </div>
-    </div>
+    </a>
   `).join("");
 
   const inclusionsHtml = (t.inclusions || []).map((inc) => `
@@ -1172,15 +1172,18 @@ function renderTripDetailView(t) {
             ${squadMembersHtml}
           </div>
 
-          <div class="p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/60 flex items-center gap-4">
-            <img src="${escapeTravelHtml(t.host.avatar)}" alt="${escapeTravelHtml(t.host.name)}" loading="lazy" class="w-12 h-12 rounded-xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(t.host.name || "Host")}&background=6366f1&color=fff';">
-            <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-1.5">
-                <h4 class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeTravelHtml(t.host.name)} (Squad Host)</h4>
-                ${t.host.isVerified ? `<span class="badge verified text-[9px]">Verified</span>` : ""}
+          <div class="p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/60 flex flex-wrap items-center justify-between gap-4">
+            <a href="${t.host.id ? `../user.html?id=${encodeURIComponent(t.host.id)}` : '#'}" class="flex items-center gap-4 min-w-0 flex-1">
+              <img src="${escapeTravelHtml(t.host.avatar)}" alt="${escapeTravelHtml(t.host.name)}" loading="lazy" class="w-12 h-12 rounded-xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(t.host.name || "Host")}&background=6366f1&color=fff';">
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <h4 class="text-xs font-bold text-slate-900 dark:text-white truncate hover:text-indigo-600">${escapeTravelHtml(t.host.name)} (Squad Host)</h4>
+                  ${t.host.isVerified ? `<span class="badge verified text-[9px]">Verified</span>` : ""}
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5 line-clamp-1">${escapeTravelHtml(t.host.bio)}</p>
               </div>
-              <p class="text-xs text-slate-500 mt-0.5 line-clamp-1">${escapeTravelHtml(t.host.bio)}</p>
-            </div>
+            </a>
+            ${t.host.id ? `<a href="../user.html?id=${encodeURIComponent(t.host.id)}" class="btn btn-primary text-xs py-1.5 px-3 rounded-xl shrink-0">View Profile</a>` : ''}
           </div>
         </div>
 

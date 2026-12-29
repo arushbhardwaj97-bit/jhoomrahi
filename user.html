@@ -96,7 +96,7 @@
                   <span x-show="profile.user.isBanned" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700">Suspended</span>
                 </div>
                 <p class="text-sm text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span class="font-semibold text-indigo-600 dark:text-indigo-400" x-text="profile.user.role"></span>
+                  <span class="font-semibold text-indigo-600 dark:text-indigo-400" x-text="formatPublicRole(profile.user.role)"></span>
                   <span x-show="profile.user.city" class="inline-flex items-center gap-1"><i data-lucide="map-pin" class="w-3.5 h-3.5"></i><span x-text="profile.user.city"></span></span>
                   <span x-show="profile.user.college" class="inline-flex items-center gap-1"><i data-lucide="graduation-cap" class="w-3.5 h-3.5"></i><span x-text="profile.user.college"></span></span>
                 </p>
@@ -202,7 +202,7 @@
                         <span x-text="person.name"></span>
                         <i x-show="person.isVerified" data-lucide="badge-check" class="w-3.5 h-3.5 text-emerald-500 shrink-0"></i>
                       </p>
-                      <p class="text-xs text-slate-500 truncate" x-text="person.role"></p>
+                      <p class="text-xs text-slate-500 truncate" x-text="formatPublicRole(person.role)"></p>
                     </div>
                   </a>
                   <template x-if="!person.isSelf">
@@ -314,6 +314,13 @@
         reportDetails: '',
         fallbackAvatar(name) {
           return `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'Member')}&background=6366f1&color=fff`;
+        },
+        formatPublicRole(role) {
+          const up = String(role || '').toUpperCase();
+          if (up === 'STUDENT') return 'Student';
+          if (up === 'PROFESSIONAL') return 'Professional';
+          if (up === 'OWNER') return 'Property Owner';
+          return 'Member';
         },
         async init() {
           const params = new URLSearchParams(window.location.search);

@@ -1,7 +1,8 @@
 const { z } = require('zod');
+const { safeIdSchema } = require('../utils/idSchema');
 
 const uuidParamSchema = z.object({
-  id: z.string().uuid('Invalid ID format.'),
+  id: safeIdSchema('ID'),
 });
 
 const moderateSchema = z

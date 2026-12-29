@@ -1,8 +1,9 @@
 const { z } = require('zod');
 const { imageStringSchema } = require('../utils/imageSchema');
+const { safeIdSchema } = require('../utils/idSchema');
 
 const userIdParamSchema = z.object({
-  id: z.string().uuid('Invalid user ID format.'),
+  id: safeIdSchema('user ID'),
 });
 
 const userSearchQuerySchema = z.object({

@@ -1,12 +1,9 @@
 const { z } = require('zod');
 const { paginationFields } = require('../utils/pagination');
+const { safeIdSchema } = require('../utils/idSchema');
 
 const placeIdParamSchema = z.object({
-  id: z
-    .string({ required_error: 'Place ID is required.' })
-    .trim()
-    .min(1, 'Place ID is required.')
-    .max(120, 'Invalid Place ID format.'),
+  id: safeIdSchema('Place ID'),
 });
 
 const placeQuerySchema = z.object({

@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const { paginationFields } = require('../utils/pagination');
+const { safeIdSchema } = require('../utils/idSchema');
 
 const connectionIdParamSchema = z.object({
   id: z.string().uuid('Invalid connection ID format.'),
@@ -7,9 +8,7 @@ const connectionIdParamSchema = z.object({
 
 const createConnectionSchema = z
   .object({
-    receiverId: z
-      .string({ required_error: 'Receiver ID is required.' })
-      .uuid('Invalid receiver ID format.'),
+    receiverId: safeIdSchema('receiver ID'),
   })
   .strict();
 

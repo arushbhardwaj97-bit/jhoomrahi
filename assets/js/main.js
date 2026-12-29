@@ -169,7 +169,8 @@ function formatRoleLabel(role) {
     case "OWNER":
       return "Property Owner";
     case "ADMIN":
-      return "Admin";
+    case "SUPERADMIN":
+      return "Member";
     default:
       return "Member";
   }

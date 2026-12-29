@@ -99,31 +99,37 @@ const matchesWhere = (item, where = {}) => {
   return true;
 };
 
+const { PUBLIC_USER_SELECT } = require('../src/utils/userSelect');
+
+const enrichPublicUser = (id) => {
+  const u = store.users.find((x) => x.id === id);
+  return u ? pickSelect(u, PUBLIC_USER_SELECT) : null;
+};
 const enrichUser = (id) => store.users.find((u) => u.id === id) || null;
-const attachPG = (pg) => pg && { ...pg, owner: enrichUser(pg.ownerId) };
-const attachRoommate = (r) => r && { ...r, user: enrichUser(r.userId) };
+const attachPG = (pg) => pg && { ...pg, owner: enrichPublicUser(pg.ownerId) };
+const attachRoommate = (r) => r && { ...r, user: enrichPublicUser(r.userId) };
 const attachTrip = (t) =>
   t && {
     ...t,
-    host: enrichUser(t.hostId),
-    participants: (t.participantIds || []).map(enrichUser).filter(Boolean),
+    host: enrichPublicUser(t.hostId),
+    participants: (t.participantIds || []).map(enrichPublicUser).filter(Boolean),
     _count: { participants: (t.participantIds || []).length },
   };
 const attachConn = (c) =>
   c && {
     ...c,
-    sender: enrichUser(c.senderId),
-    receiver: enrichUser(c.receiverId),
+    sender: enrichPublicUser(c.senderId),
+    receiver: enrichPublicUser(c.receiverId),
   };
 const attachChat = (ch) =>
   ch && {
     ...ch,
-    participants: (ch.participantIds || []).map(enrichUser).filter(Boolean),
+    participants: (ch.participantIds || []).map(enrichPublicUser).filter(Boolean),
   };
 const attachPost = (p) =>
   p && {
     ...p,
-    author: enrichUser(p.authorId),
+    author: enrichPublicUser(p.authorId),
     community: store.communities.find((c) => c.id === p.communityId) || null,
   };
 
@@ -767,4 +773,69 @@ test('block user removes connection and blocks future connects & chats; report w
   // Unblock restores ability
   const unblk = await req('DELETE', `/users/${bob.user.id}/block`, { cookie: alice.cookie });
   assert.equal(unblk.status, 200);
+});
+
+test('regression: demo slug PG ID returns 200, invalid/malicious IDs return 400', async () => {
+  const demoPgId = 'demo-pg-hyd-gb-04';
+  store.pgs.push({
+    id: demoPgId,
+    title: '[Demo] Lakeview Tech Co-Living Loft',
+    type: 'PG / Co-Living',
+    gender: 'MALE',
+    city: 'Hyderabad',
+    area: 'Gachibowli',
+    rent: 11200,
+    deposit: 11200,
+    amenities: ['Wi-Fi', 'Gym'],
+    images: ['https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=800'],
+    isVerified: false,
+    isDemoData: true,
+    dataSource: 'curated_seed',
+    moderationStatus: 'APPROVED',
+    ownerId: admin.user.id,
+    savedByIds: [],
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+
+  // Slug ID must work (200) AND owner must NOT leak ADMIN role
+    const demoRes = await req('GET', `/pgs/${demoPgId}`);
+    assert.equal(demoRes.status, 200);
+    assert.equal(demoRes.body.data.pg.id, demoPgId);
+    assert.equal(demoRes.body.data.pg.isDemoData, true);
+    assert.equal(demoRes.body.data.pg.owner.role, undefined);
+    assert.equal(JSON.stringify(demoRes.body).includes('"ADMIN"'), false);
+
+  // Admin can moderate slug ID (200), non-admin gets 403
+  const stuMod = await req('PATCH', `/admin/pgs/${demoPgId}/moderate`, {
+    cookie: alice.cookie,
+    body: { isVerified: true },
+  });
+  assert.equal(stuMod.status, 403);
+
+  const admMod = await req('PATCH', `/admin/pgs/${demoPgId}/moderate`, {
+    cookie: admin.cookie,
+    body: { isVerified: false },
+  });
+  assert.equal(admMod.status, 200);
+
+  // Invalid / malicious IDs must return 400
+  for (const badId of ['a', 'bad id space', "pg'OR'1'='1", 'pg$bad!']) {
+    const badRes = await req('GET', `/pgs/${encodeURIComponent(badId)}`);
+    assert.equal(badRes.status, 400, `Expected 400 for invalid PG ID: ${badId}`);
+  }
+});
+
+test('security: public user profile & search never expose ADMIN role', async () => {
+  const pubAdmin = await req('GET', `/users/${admin.user.id}`, { cookie: alice.cookie });
+  assert.equal(pubAdmin.status, 200);
+  assert.notEqual(pubAdmin.body.data.user.role, 'ADMIN');
+  assert.equal(pubAdmin.body.data.user.role, 'MEMBER');
+  assert.equal(JSON.stringify(pubAdmin.body).includes('"ADMIN"'), false);
+
+  const searchAdmin = await req('GET', '/users/search?q=Site', { cookie: alice.cookie });
+  assert.equal(searchAdmin.status, 200);
+  assert.equal(searchAdmin.body.data.users.length, 1);
+  assert.equal(searchAdmin.body.data.users[0].role, 'MEMBER');
+  assert.equal(JSON.stringify(searchAdmin.body).includes('"ADMIN"'), false);
 });

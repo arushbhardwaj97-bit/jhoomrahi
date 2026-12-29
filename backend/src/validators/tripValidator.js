@@ -1,9 +1,10 @@
 const { z } = require('zod');
 const { paginationFields } = require('../utils/pagination');
 const { imageStringSchema } = require('../utils/imageSchema');
+const { safeIdSchema } = require('../utils/idSchema');
 
 const tripIdParamSchema = z.object({
-  id: z.string().uuid('Invalid trip ID format.'),
+  id: safeIdSchema('trip ID'),
 });
 
 const tripBaseSchema = z.object({

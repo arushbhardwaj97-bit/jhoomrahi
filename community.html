@@ -531,13 +531,15 @@
                 <!-- Post Author Header -->
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex items-center gap-3 min-w-0">
-                    <img :src="post.author.avatar" :alt="post.author.name" class="w-10 h-10 rounded-2xl object-cover shrink-0" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';">
+                    <a :href="post.author.id ? ('user.html?id=' + encodeURIComponent(post.author.id)) : '#'" class="shrink-0">
+                      <img :src="post.author.avatar" :alt="post.author.name" class="w-10 h-10 rounded-2xl object-cover shrink-0" loading="lazy" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';">
+                    </a>
                     <div class="min-w-0">
                       <div class="flex items-center gap-1.5">
-                        <h4 class="font-bold text-sm text-slate-900 dark:text-white truncate" x-text="post.author.name"></h4>
+                        <a :href="post.author.id ? ('user.html?id=' + encodeURIComponent(post.author.id)) : '#'" class="font-bold text-sm text-slate-900 dark:text-white truncate hover:text-indigo-600" x-text="post.author.name"></a>
                         <i x-show="post.author.verified" data-lucide="check-circle" class="w-3.5 h-3.5 text-indigo-500 shrink-0"></i>
                       </div>
-                      <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" x-text="post.author.role + ' • ' + post.timeAgo"></p>
+                      <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" x-text="(String(post.author.role || '').toUpperCase() === 'ADMIN' ? 'Member' : (post.author.role || 'Member')) + ' • ' + post.timeAgo"></p>
                     </div>
                   </div>
 

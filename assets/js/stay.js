@@ -1658,6 +1658,62 @@ function renderMapFallbackCanvas(elId, items) {
     </div>
   `;
   if (typeof lucide !== "undefined") lucide.createIcons();
+  initDetailLeafletMap(item);
+}
+
+function formatRoleLabelSafe(role) {
+  const up = String(role || "").toUpperCase();
+  if (!up || up === "ADMIN" || up === "SUPERADMIN") return "Member";
+  if (typeof formatRoleLabel === "function") return formatRoleLabel(role);
+  return role;
+}
+
+function initDetailLeafletMap(item) {
+  const el = document.getElementById("detail-leaflet-map");
+  if (!el) return;
+  const cityCoords = {
+    bengaluru: [12.9716, 77.5946], "new delhi": [28.6139, 77.209],
+    pune: [18.5204, 73.8567], mumbai: [19.076, 72.8777],
+    hyderabad: [17.385, 78.4867], jaipur: [26.9124, 75.7873],
+    kota: [25.2138, 75.8648], dehradun: [30.3165, 78.0322],
+    chennai: [13.0827, 80.2707], kolkata: [22.5726, 88.3639],
+  };
+  const coords = (typeof item.latitude === "number" && typeof item.longitude === "number")
+    ? [item.latitude, item.longitude]
+    : (cityCoords[String(item.city || "").toLowerCase()] || [20.5937, 78.9629]);
+
+  if (typeof L !== "undefined") {
+    try {
+      const map = L.map("detail-leaflet-map").setView(coords, 14);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 18,
+        attribution: "&copy; OpenStreetMap contributors",
+      }).addTo(map);
+      L.marker(coords).addTo(map).bindPopup(`<strong>${escapeStayHtml(item.title)}</strong><br/>${escapeStayHtml(item.area)}, ${escapeStayHtml(item.city)}`).openPopup();
+      return;
+    } catch (e) {
+      console.warn("Detail map init failed:", e);
+    }
+  }
+  el.innerHTML = `<div class="w-full h-full flex flex-col items-center justify-center p-6 text-center text-xs text-slate-500"><p class="font-semibold text-slate-700 dark:text-slate-200">${escapeStayHtml(item.area)}, ${escapeStayHtml(item.city)}</p><p class="mt-1">Coordinates: ${coords[0].toFixed(4)}, ${coords[1].toFixed(4)}</p></div>`;
+}
+
+async function connectWithHostFromDetail(hostId) {
+  if (typeof requireLogin === "function" && !requireLogin("connect")) return;
+  const btn = document.getElementById("detail-connect-host-btn");
+  if (!btn || typeof sendConnectionRequest !== "function") return;
+  btn.disabled = true;
+  try {
+    await sendConnectionRequest(hostId);
+    btn.innerHTML = `<span>Pending</span>`;
+    notify("Connection request sent!", "success");
+  } catch (err) {
+    if (err && err.status === 409) {
+      btn.innerHTML = `<span>Connected / Pending</span>`;
+    } else {
+      btn.disabled = false;
+    }
+  }
 }
 
 /**
@@ -1827,17 +1883,21 @@ function renderDetailView(item) {
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
       <div>
         <div class="flex flex-wrap items-center gap-2 mb-2">
-          <span class="badge verified text-xs">
-            <i data-lucide="shield-check" class="w-3.5 h-3.5 mr-1"></i>
-            Physical Visit Verified
-          </span>
+          ${item.isVerified ? `<span class="badge verified text-xs"><i data-lucide="shield-check" class="w-3.5 h-3.5 mr-1"></i>Verified Stay</span>` : `<span class="badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs">Pending Verification</span>`}
+          ${item.isDemoData ? `<span class="badge bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold"><i data-lucide="info" class="w-3.5 h-3.5 mr-1"></i>Demo Data</span>` : ''}
           <span class="badge bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 text-xs">
-            ${item.roomType || item.type}
+            ${escapeStayHtml(item.roomType || item.type)}
           </span>
           <span class="badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs capitalize">
-            ${item.gender}
+            ${escapeStayHtml(item.gender)}
           </span>
         </div>
+        ${item.isDemoData ? `
+          <div class="mb-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+            <i data-lucide="alert-circle" class="w-4 h-4 shrink-0 mt-0.5 text-amber-600"></i>
+            <span><strong>Curated Demo Preview:</strong> This listing is sample data for previewing search, maps, and filters — not a live rental offer. Explore <a href="roommate-match.html" class="underline font-semibold">real roommate profiles</a> or <a href="../community.html" class="underline font-semibold">communities</a> to connect with members.</span>
+          </div>
+        ` : ''}
         <h1 class="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl text-slate-900 dark:text-white leading-tight">
           ${item.title}
         </h1>
@@ -1952,24 +2012,54 @@ function renderDetailView(item) {
           </div>
         </div>
 
-        <!-- Host Card -->
-        <div class="card p-6 sm:p-7 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div class="flex items-center gap-4">
-            <div class="w-14 h-14 rounded-2xl bg-indigo-600 text-white font-heading font-bold text-xl flex items-center justify-center flex-shrink-0">
-              ${(item.host?.name || 'H').charAt(0)}
-            </div>
-            <div>
-              <div class="flex items-center gap-2">
-                <h3 class="font-heading font-bold text-base text-slate-900 dark:text-white">${item.host?.name || 'Property Warden'}</h3>
-                <span class="badge verified text-[10px]">${item.host?.badge || 'Verified'}</span>
-              </div>
-              <p class="text-xs text-slate-500 mt-0.5">${item.host?.role || 'Host & Caretaker'} · Responds ${item.host?.responseRate || 'within an hour'}</p>
-            </div>
+        <!-- Location Map -->
+        <div class="card p-6 sm:p-7">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="font-heading font-bold text-lg text-slate-900 dark:text-white">Location & Neighborhood</h2>
+            <span class="text-[11px] text-slate-500">Source: ${escapeStayHtml(item.dataSource || (item.isDemoData ? 'curated_seed' : 'user_submitted'))}</span>
           </div>
-          <button type="button" onclick="if(requireLogin('visit')) { openScheduleVisitModal(); }" class="btn btn-secondary text-xs py-2 px-4 rounded-xl flex items-center gap-1.5 flex-shrink-0">
-            <i data-lucide="calendar" class="w-4 h-4"></i>
-            <span>Schedule Free Visit</span>
-          </button>
+          <div id="detail-leaflet-map" class="w-full h-64 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800"></div>
+          ${Array.isArray(item.nearbyColleges) && item.nearbyColleges.length > 0 ? `<p class="text-xs text-slate-500 mt-3"><strong>Nearby:</strong> ${item.nearbyColleges.map(c => escapeStayHtml(c)).join(' · ')}</p>` : ''}
+        </div>
+
+        <!-- Host Card -->
+        <div class="card p-6 sm:p-7 flex flex-col gap-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="flex items-center gap-4 min-w-0">
+              ${item.host?.id ? `<a href="../user.html?id=${encodeURIComponent(item.host.id)}" class="shrink-0">` : ''}
+              <div class="w-14 h-14 rounded-2xl bg-indigo-600 text-white font-heading font-bold text-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
+                ${(item.host?.name || 'H').charAt(0)}
+              </div>
+              ${item.host?.id ? `</a>` : ''}
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  ${item.host?.id
+                    ? `<a href="../user.html?id=${encodeURIComponent(item.host.id)}" class="font-heading font-bold text-base text-slate-900 dark:text-white hover:text-indigo-600 truncate">${escapeStayHtml(item.host?.name || 'Property Host')}</a>`
+                    : `<h3 class="font-heading font-bold text-base text-slate-900 dark:text-white truncate">${escapeStayHtml(item.host?.name || 'Property Host')}</h3>`}
+                  ${item.host?.badge === 'Verified' ? `<span class="badge verified text-[10px]">Verified</span>` : ''}
+                  ${item.isDemoData ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">Demo Host</span>` : ''}
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">${escapeStayHtml(formatRoleLabelSafe(item.host?.role))} · Responds ${escapeStayHtml(item.host?.responseRate || 'within an hour')}</p>
+              </div>
+            </div>
+            <button type="button" onclick="if(requireLogin('visit')) { openScheduleVisitModal(); }" class="btn btn-secondary text-xs py-2 px-4 rounded-xl flex items-center gap-1.5 flex-shrink-0">
+              <i data-lucide="calendar" class="w-4 h-4"></i>
+              <span>Schedule Free Visit</span>
+            </button>
+          </div>
+          ${item.host?.id && (!window.__currentUser || window.__currentUser.id !== item.host.id) ? `
+            <div class="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <a href="../user.html?id=${encodeURIComponent(item.host.id)}" class="btn btn-ghost text-xs py-2 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1.5">
+                <i data-lucide="user" class="w-3.5 h-3.5"></i><span>View Profile</span>
+              </a>
+              <button type="button" id="detail-connect-host-btn" onclick="connectWithHostFromDetail('${escapeStayHtml(item.host.id)}')" class="btn btn-primary text-xs py-2 px-3.5 rounded-xl inline-flex items-center gap-1.5">
+                <i data-lucide="user-plus" class="w-3.5 h-3.5"></i><span>Connect</span>
+              </button>
+              <button type="button" onclick="if(requireLogin('chat')) { openHostChatModal(); }" class="btn btn-ghost text-xs py-2 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1.5">
+                <i data-lucide="message-circle" class="w-3.5 h-3.5"></i><span>Message</span>
+              </button>
+            </div>
+          ` : ''}
         </div>
 
       </div>

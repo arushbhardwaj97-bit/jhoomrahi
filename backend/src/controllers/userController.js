@@ -2,7 +2,7 @@ const prisma = require('../config/db');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const { SAFE_USER_SELECT } = require('../middlewares/authMiddleware');
-const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
+const { PUBLIC_USER_SELECT, sanitizePublicRole } = require('../utils/userSelect');
 const { getBlockedUserIds, isBlockedBetween } = require('../utils/blocks');
 
 /**
@@ -98,7 +98,7 @@ const searchUsers = asyncHandler(async (req, res) => {
       id: u.id,
       name: u.name,
       avatar: u.avatar,
-      role: u.role,
+      role: sanitizePublicRole(u.role),
       city: u.showCity ? u.city : null,
       college: u.college,
       isVerified: u.isVerified,
@@ -290,7 +290,7 @@ const getPublicUserProfile = asyncHandler(async (req, res, next) => {
         id: target.id,
         name: target.name,
         avatar: target.avatar,
-        role: target.role,
+        role: sanitizePublicRole(target.role),
         isVerified: target.isVerified,
         trustScore: target.trustScore,
         streakCount: target.streakCount,

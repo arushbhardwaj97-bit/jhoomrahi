@@ -75,6 +75,8 @@
         <!-- Tabs -->
         <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
           <button @click="tab = 'pgs'" :class="tab === 'pgs' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">PG Moderation (<span x-text="queue.pgs.length"></span>)</button>
+          <button @click="tab = 'trips'" :class="tab === 'trips' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Trips (<span x-text="queue.trips.length"></span>)</button>
+          <button @click="tab = 'posts'" :class="tab === 'posts' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Posts (<span x-text="queue.posts.length"></span>)</button>
           <button @click="tab = 'reports'" :class="tab === 'reports' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Reports (<span x-text="queue.reports.length"></span>)</button>
           <button @click="tab = 'safety'" :class="tab === 'safety' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Chat Safety Log (<span x-text="queue.safetyEvents.length"></span>)</button>
           <button @click="tab = 'users'" :class="tab === 'users' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Users (<span x-text="users.length"></span>)</button>
@@ -101,6 +103,47 @@
             </div>
           </template>
           <p x-show="!queue.pgs.length" class="text-sm text-slate-500 p-6 text-center">No listings in queue.</p>
+        </div>
+
+        <!-- Trips Moderation -->
+        <div x-show="tab === 'trips'" class="space-y-3">
+          <template x-for="trip in queue.trips" :key="trip.id">
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div class="space-y-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-semibold text-sm" x-text="trip.title"></span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold" :class="trip.moderationStatus === 'APPROVED' ? 'bg-emerald-100 text-emerald-700' : trip.moderationStatus === 'REJECTED' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'" x-text="trip.moderationStatus"></span>
+                </div>
+                <p class="text-xs text-slate-500" x-text="trip.destination + ' · ₹' + Number(trip.budget || 0).toLocaleString('en-IN') + ' · Host: ' + (trip.host?.name || 'Member')"></p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button @click="actTrip(trip.id, { moderationStatus: 'APPROVED' })" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Approve</button>
+                <button @click="actTrip(trip.id, { moderationStatus: 'REJECTED', rejectionReason: 'Violates travel guidelines.' })" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold">Reject</button>
+              </div>
+            </div>
+          </template>
+          <p x-show="!queue.trips.length" class="text-sm text-slate-500 p-6 text-center">No trips in moderation queue.</p>
+        </div>
+
+        <!-- Community Posts Moderation -->
+        <div x-show="tab === 'posts'" class="space-y-3">
+          <template x-for="post in queue.posts" :key="post.id">
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div class="space-y-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="font-semibold text-xs text-indigo-600" x-text="post.community?.name || 'Community'"></span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold" :class="post.moderationStatus === 'APPROVED' ? 'bg-emerald-100 text-emerald-700' : post.moderationStatus === 'REJECTED' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'" x-text="post.moderationStatus"></span>
+                </div>
+                <p class="text-sm text-slate-700 dark:text-slate-200 line-clamp-2" x-text="post.content"></p>
+                <p class="text-xs text-slate-500" x-text="'By ' + (post.author?.name || 'Member')"></p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button @click="actPost(post.id, { moderationStatus: 'APPROVED' })" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Approve</button>
+                <button @click="actPost(post.id, { moderationStatus: 'REJECTED', rejectionReason: 'Removed by moderation.' })" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold">Reject</button>
+              </div>
+            </div>
+          </template>
+          <p x-show="!queue.posts.length" class="text-sm text-slate-500 p-6 text-center">No posts in moderation queue.</p>
         </div>
 
         <!-- Reports -->
@@ -229,6 +272,8 @@
           }
         },
         async actPG(id, payload) { await moderatePG(id, payload); await this.reload(); if (window.showToast) showToast('PG updated.', 'success'); },
+        async actTrip(id, payload) { await moderateTrip(id, payload); await this.reload(); if (window.showToast) showToast('Trip updated.', 'success'); },
+        async actPost(id, payload) { await moderatePost(id, payload); await this.reload(); if (window.showToast) showToast('Post updated.', 'success'); },
         async actReport(id, payload) { await updateAdminReport(id, payload); await this.reload(); if (window.showToast) showToast('Report updated.', 'success'); },
         async actUser(id, payload) { await updateAdminUserSafety(id, payload); await this.reload(); if (window.showToast) showToast('User updated.', 'success'); },
       };

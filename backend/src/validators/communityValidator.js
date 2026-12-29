@@ -1,14 +1,15 @@
 const { z } = require('zod');
 const { paginationFields } = require('../utils/pagination');
 const { imageStringSchema } = require('../utils/imageSchema');
+const { safeIdSchema } = require('../utils/idSchema');
 
 const communityIdParamSchema = z.object({
-  id: z.string().uuid('Invalid community ID format.'),
+  id: safeIdSchema('community ID'),
 });
 
 const communityPostParamSchema = z.object({
-  id: z.string().uuid('Invalid community ID format.'),
-  postId: z.string().uuid('Invalid post ID format.'),
+  id: safeIdSchema('community ID'),
+  postId: safeIdSchema('post ID'),
 });
 
 const createCommunitySchema = z

@@ -1,8 +1,9 @@
 const { z } = require('zod');
 const { paginationFields } = require('../utils/pagination');
+const { safeIdSchema } = require('../utils/idSchema');
 
 const roommateIdParamSchema = z.object({
-  id: z.string().uuid('Invalid roommate profile ID format.'),
+  id: safeIdSchema('roommate profile ID'),
 });
 
 const createRoommateSchema = z
