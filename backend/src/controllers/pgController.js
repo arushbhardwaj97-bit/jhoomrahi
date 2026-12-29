@@ -4,6 +4,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
 const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
 const { assertOwnerOrAdmin } = require('../utils/ownership');
+const { calculateDistanceKm, isValidLatLng } = require('../utils/geo');
 
 const normalizePgInput = (body = {}) => {
   const { image, ...rest } = body;
@@ -36,11 +37,16 @@ const getPGs = asyncHandler(async (req, res) => {
     maxRent,
     amenity,
     verifiedOnly,
+    lat,
+    lng,
+    maxDistanceKm,
     sortBy,
   } = req.query;
   const { page, limit, skip } = getPaginationParams(req.query);
 
-  const where = {};
+  const where = {
+    moderationStatus: 'APPROVED',
+  };
 
   if (city) where.city = { equals: city, mode: 'insensitive' };
   if (area) where.area = { contains: area, mode: 'insensitive' };
@@ -62,10 +68,49 @@ const getPGs = asyncHandler(async (req, res) => {
       { tagline: { contains: search, mode: 'insensitive' } },
       { area: { contains: search, mode: 'insensitive' } },
       { city: { contains: search, mode: 'insensitive' } },
+      { nearbyColleges: { has: search } },
     ];
   }
 
-  const [pgs, total] = await prisma.$transaction([
+  const hasOrigin = isValidLatLng(lat, lng);
+  const needsGeoPostSort = hasOrigin && (sortBy === 'distance' || maxDistanceKm !== undefined);
+
+  if (needsGeoPostSort) {
+    const allPgs = await prisma.pG.findMany({
+      where,
+      orderBy: SORT_MAP.newest,
+      include: { owner: { select: PUBLIC_USER_SELECT } },
+    });
+
+    let enriched = allPgs.map((pg) => ({
+      ...pg,
+      distanceKm: calculateDistanceKm(lat, lng, pg.latitude, pg.longitude),
+    }));
+
+    if (maxDistanceKm !== undefined) {
+      enriched = enriched.filter((pg) => pg.distanceKm !== null && pg.distanceKm <= maxDistanceKm);
+    }
+
+    if (sortBy === 'distance') {
+      enriched.sort((a, b) => {
+        if (a.distanceKm === null && b.distanceKm === null) return 0;
+        if (a.distanceKm === null) return 1;
+        if (b.distanceKm === null) return -1;
+        return a.distanceKm - b.distanceKm;
+      });
+    }
+
+    const total = enriched.length;
+    const paginated = enriched.slice(skip, skip + limit);
+
+    return res.status(200).json({
+      success: true,
+      data: { pgs: paginated },
+      pagination: buildPaginationMeta(page, limit, total),
+    });
+  }
+
+  const [rawPgs, total] = await prisma.$transaction([
     prisma.pG.findMany({
       where,
       skip,
@@ -76,10 +121,35 @@ const getPGs = asyncHandler(async (req, res) => {
     prisma.pG.count({ where }),
   ]);
 
+  const pgs = hasOrigin
+    ? rawPgs.map((pg) => ({
+        ...pg,
+        distanceKm: calculateDistanceKm(lat, lng, pg.latitude, pg.longitude),
+      }))
+    : rawPgs.map((pg) => ({ ...pg, distanceKm: null }));
+
   return res.status(200).json({
     success: true,
     data: { pgs },
     pagination: buildPaginationMeta(page, limit, total),
+  });
+});
+
+/**
+ * @desc    List PGs created by the authenticated user (includes PENDING / REJECTED)
+ * @route   GET /api/v1/pgs/mine
+ * @access  Private
+ */
+const getMyPGs = asyncHandler(async (req, res) => {
+  const pgs = await prisma.pG.findMany({
+    where: { ownerId: req.user.id },
+    orderBy: { createdAt: 'desc' },
+    include: { owner: { select: PUBLIC_USER_SELECT } },
+  });
+
+  return res.status(200).json({
+    success: true,
+    data: { pgs },
   });
 });
 
@@ -111,17 +181,25 @@ const getPGById = asyncHandler(async (req, res, next) => {
  */
 const createPG = asyncHandler(async (req, res) => {
   const pgData = normalizePgInput(req.body);
+  const isAdmin = req.user.role === 'ADMIN';
   const pg = await prisma.pG.create({
     data: {
       ...pgData,
       ownerId: req.user.id,
+      dataSource: 'user_submitted',
+      isDemoData: false,
+      moderationStatus: isAdmin ? 'APPROVED' : 'PENDING',
+      isVerified: isAdmin ? true : false,
+      lastVerifiedAt: isAdmin ? new Date() : null,
     },
     include: { owner: { select: PUBLIC_USER_SELECT } },
   });
 
   return res.status(201).json({
     success: true,
-    message: 'PG listing created successfully.',
+    message: isAdmin
+      ? 'PG listing published successfully.'
+      : 'PG listing submitted and queued for verification.',
     data: { pg },
   });
 });
@@ -263,6 +341,7 @@ const unsavePG = asyncHandler(async (req, res, next) => {
 
 module.exports = {
   getPGs,
+  getMyPGs,
   getPGById,
   getSavedPGs,
   savePG,

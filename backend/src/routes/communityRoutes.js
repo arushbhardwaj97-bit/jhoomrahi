@@ -7,6 +7,7 @@ const {
   createCommunitySchema,
   updateCommunitySchema,
   createCommunityPostSchema,
+  updateCommunityPostSchema,
   communityQuerySchema,
 } = require('../validators/communityValidator');
 const {
@@ -19,6 +20,8 @@ const {
   leaveCommunity,
   getCommunityPosts,
   createCommunityPost,
+  updateCommunityPost,
+  deleteCommunityPost,
   toggleCommunityPostLike,
 } = require('../controllers/communityController');
 
@@ -41,6 +44,19 @@ router.post(
   protect,
   validate(communityPostParamSchema, 'params'),
   toggleCommunityPostLike
+);
+router.put(
+  '/:id/posts/:postId',
+  protect,
+  validate(communityPostParamSchema, 'params'),
+  validate(updateCommunityPostSchema),
+  updateCommunityPost
+);
+router.delete(
+  '/:id/posts/:postId',
+  protect,
+  validate(communityPostParamSchema, 'params'),
+  deleteCommunityPost
 );
 router.put(
   '/:id',

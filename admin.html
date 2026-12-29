@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin & Moderation Panel — JhoomRahi</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%236366f1'/><text x='16' y='22' font-family='system-ui,sans-serif' font-size='18' font-weight='bold' fill='white' text-anchor='middle'>J</text></svg>">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { heading: ['"Space Grotesk"', 'sans-serif'], sans: ['Inter', 'sans-serif'] } } } };
+  </script>
+  <link rel="stylesheet" href="assets/css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body class="min-h-screen bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased" x-data="adminApp()" x-init="init()">
+
+  <header class="sticky top-0 z-40 nav-glass border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <a href="dashboard.html" class="w-9 h-9 rounded-xl bg-indigo-600 text-white font-heading font-bold flex items-center justify-center">J</a>
+        <div>
+          <h1 class="font-heading font-bold text-lg leading-tight">Admin & Moderation</h1>
+          <p class="text-[11px] text-slate-500">Trust, Safety, Verification & Content Queue</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3">
+        <button type="button" @click="reload()" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">Refresh</button>
+        <a href="dashboard.html" class="text-xs font-semibold text-indigo-600 hover:underline">Back to App</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+    <template x-if="unauthorized">
+      <div class="rounded-3xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/60 p-10 text-center space-y-3">
+        <i data-lucide="shield-alert" class="w-12 h-12 mx-auto text-rose-500"></i>
+        <h2 class="font-heading font-bold text-2xl" x-text="authTitle"></h2>
+        <p class="text-sm text-slate-500 max-w-lg mx-auto" x-text="authMessage"></p>
+        <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <a x-show="authMode !== 'forbidden'" href="login.html?redirect=admin.html" class="inline-block px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">Sign In</a>
+          <a x-show="authMode === 'forbidden'" href="dashboard.html" class="inline-block px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold">Back to Dashboard</a>
+          <button type="button" @click="reload()" class="px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">Retry</button>
+        </div>
+      </div>
+    </template>
+
+    <template x-if="!unauthorized">
+      <div class="space-y-6">
+        <!-- KPI Row -->
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-4" x-show="stats">
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+            <p class="text-xs text-slate-500">Total Users</p>
+            <p class="text-2xl font-heading font-bold" x-text="stats?.totalUsers ?? 0"></p>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+            <p class="text-xs text-slate-500">Pending Listings</p>
+            <p class="text-2xl font-heading font-bold text-amber-600" x-text="stats?.pendingPGs ?? 0"></p>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+            <p class="text-xs text-slate-500">Open Reports</p>
+            <p class="text-2xl font-heading font-bold text-rose-600" x-text="stats?.openReports ?? 0"></p>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+            <p class="text-xs text-slate-500">Safety Events</p>
+            <p class="text-2xl font-heading font-bold text-indigo-600" x-text="stats?.safetyEvents ?? 0"></p>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+            <p class="text-xs text-slate-500">Banned Users</p>
+            <p class="text-2xl font-heading font-bold text-slate-700 dark:text-slate-200" x-text="stats?.bannedUsers ?? 0"></p>
+          </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <button @click="tab = 'pgs'" :class="tab === 'pgs' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">PG Moderation (<span x-text="queue.pgs.length"></span>)</button>
+          <button @click="tab = 'reports'" :class="tab === 'reports' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Reports (<span x-text="queue.reports.length"></span>)</button>
+          <button @click="tab = 'safety'" :class="tab === 'safety' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Chat Safety Log (<span x-text="queue.safetyEvents.length"></span>)</button>
+          <button @click="tab = 'users'" :class="tab === 'users' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Users (<span x-text="users.length"></span>)</button>
+        </div>
+
+        <!-- PG Moderation -->
+        <div x-show="tab === 'pgs'" class="space-y-3">
+          <template x-for="pg in queue.pgs" :key="pg.id">
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div class="space-y-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-semibold text-sm" x-text="pg.title"></span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold" :class="pg.moderationStatus === 'APPROVED' ? 'bg-emerald-100 text-emerald-700' : pg.moderationStatus === 'REJECTED' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'" x-text="pg.moderationStatus"></span>
+                  <span x-show="pg.isVerified" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">Verified Badge</span>
+                  <span x-show="pg.isDemoData" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">Demo Seed</span>
+                </div>
+                <p class="text-xs text-slate-500" x-text="pg.area + ', ' + pg.city + ' · ₹' + Number(pg.rent).toLocaleString('en-IN') + '/mo · Source: ' + (pg.dataSource || 'user_submitted')"></p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button @click="actPG(pg.id, { moderationStatus: 'APPROVED' })" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Approve</button>
+                <button @click="actPG(pg.id, { isVerified: !pg.isVerified })" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold" x-text="pg.isVerified ? 'Unverify' : 'Verify Badge'"></button>
+                <button @click="actPG(pg.id, { moderationStatus: 'REJECTED', rejectionReason: 'Needs clearer photos or accurate details.' })" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold">Reject</button>
+              </div>
+            </div>
+          </template>
+          <p x-show="!queue.pgs.length" class="text-sm text-slate-500 p-6 text-center">No listings in queue.</p>
+        </div>
+
+        <!-- Reports -->
+        <div x-show="tab === 'reports'" class="space-y-3">
+          <template x-for="rep in queue.reports" :key="rep.id">
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-800" x-text="rep.targetType"></span>
+                  <span class="font-semibold text-sm" x-text="rep.reason"></span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700" x-text="rep.status"></span>
+                </div>
+                <p class="text-xs text-slate-500" x-text="'Reported by ' + (rep.reporter?.name || 'User') + ' · Target: ' + rep.targetId"></p>
+                <p x-show="rep.details" class="text-xs text-slate-600 dark:text-slate-300" x-text="rep.details"></p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button @click="actReport(rep.id, { status: 'RESOLVED' })" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Resolve</button>
+                <button x-show="rep.targetType === 'USER'" @click="actReport(rep.id, { status: 'RESOLVED', banTargetUser: true })" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold">Resolve & Ban</button>
+                <button @click="actReport(rep.id, { status: 'DISMISSED' })" class="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 text-xs font-semibold">Dismiss</button>
+              </div>
+            </div>
+          </template>
+          <p x-show="!queue.reports.length" class="text-sm text-slate-500 p-6 text-center">No safety reports.</p>
+        </div>
+
+        <!-- Chat Safety Events -->
+        <div x-show="tab === 'safety'" class="overflow-x-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 dark:bg-slate-800/60 text-slate-500 uppercase">
+              <tr>
+                <th class="px-4 py-3">User</th>
+                <th class="px-4 py-3">Violation</th>
+                <th class="px-4 py-3">Redacted Snippet</th>
+                <th class="px-4 py-3">Action</th>
+                <th class="px-4 py-3">Warnings</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+              <template x-for="ev in queue.safetyEvents" :key="ev.id">
+                <tr>
+                  <td class="px-4 py-3 font-semibold" x-text="ev.user?.name || ev.userId"></td>
+                  <td class="px-4 py-3"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold" x-text="ev.violationType"></span></td>
+                  <td class="px-4 py-3 text-slate-500 max-w-xs truncate" x-text="ev.snippetRedacted"></td>
+                  <td class="px-4 py-3 font-bold" :class="ev.actionTaken === 'BAN' ? 'text-rose-600' : 'text-amber-600'" x-text="ev.actionTaken"></td>
+                  <td class="px-4 py-3" x-text="ev.user?.warningCount ?? 0"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <p x-show="!queue.safetyEvents.length" class="text-sm text-slate-500 p-6 text-center">Zero chat safety violations logged.</p>
+        </div>
+
+        <!-- Users Management -->
+        <div x-show="tab === 'users'" class="space-y-3">
+          <template x-for="u in users" :key="u.id">
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <a :href="'user.html?id=' + encodeURIComponent(u.id)" class="font-semibold text-sm hover:text-indigo-600" x-text="u.name"></a>
+                <p class="text-xs text-slate-500" x-text="u.email + ' · ' + u.role + ' · Warnings: ' + (u.warningCount || 0) + (u.isBanned ? ' · BANNED' : '')"></p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button @click="actUser(u.id, { isVerified: !u.isVerified })" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold" x-text="u.isVerified ? 'Unverify' : 'Verify'"></button>
+                <button x-show="u.warningCount > 0" @click="actUser(u.id, { resetWarnings: true })" class="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 text-xs font-semibold">Reset Warnings</button>
+                <button x-show="u.role !== 'ADMIN'" @click="actUser(u.id, { isBanned: !u.isBanned })" :class="u.isBanned ? 'bg-emerald-600' : 'bg-rose-600'" class="px-3 py-1.5 rounded-lg text-white text-xs font-semibold" x-text="u.isBanned ? 'Unban' : 'Ban'"></button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </template>
+  </main>
+
+  <script src="assets/js/api.js"></script>
+  <script src="assets/js/main.js"></script>
+  <script>
+    function adminApp() {
+      return {
+        unauthorized: false,
+        authMode: 'login',
+        authTitle: 'Sign In Required',
+        authMessage: 'Please sign in with an ADMIN account to access the Moderation panel.',
+        tab: 'pgs',
+        stats: null,
+        queue: { pgs: [], trips: [], posts: [], reports: [], safetyEvents: [] },
+        users: [],
+        async init() {
+          await this.reload();
+        },
+        async reload() {
+          try {
+            const stats = await getAdminStats();
+            if (!stats) {
+              this.unauthorized = true;
+              this.authMode = 'login';
+              this.authTitle = 'Sign In Required';
+              this.authMessage = 'Please sign in with an ADMIN account to access moderation tools.';
+              return;
+            }
+            this.unauthorized = false;
+            this.stats = stats;
+            const [q, u] = await Promise.all([getAdminModerationQueue(), getAdminUsers()]);
+            this.queue = q;
+            this.users = u;
+          } catch (err) {
+            this.unauthorized = true;
+            if (err && err.status === 403) {
+              let currentInfo = '';
+              try {
+                const me = await getCurrentUser();
+                if (me) currentInfo = ` Signed in as ${me.email} (role: ${me.role}). If you were recently promoted, please log out and sign back in.`;
+              } catch (_) {}
+              this.authMode = 'forbidden';
+              this.authTitle = 'Admin Access Required (403)';
+              this.authMessage = 'Your account does not have ADMIN privileges.' + currentInfo;
+            } else if (err && err.isNetworkError) {
+              this.authMode = 'network';
+              this.authTitle = 'Backend Unreachable';
+              this.authMessage = 'Could not connect to the JhoomRahi API server. It may be waking up or blocked by CORS/network.';
+            } else {
+              this.authMode = 'login';
+              this.authTitle = 'Sign In Required';
+              this.authMessage = 'Please sign in with an ADMIN account to review listings, reports, and chat safety events.';
+            }
+          } finally {
+            this.$nextTick(() => window.lucide && lucide.createIcons());
+          }
+        },
+        async actPG(id, payload) { await moderatePG(id, payload); await this.reload(); if (window.showToast) showToast('PG updated.', 'success'); },
+        async actReport(id, payload) { await updateAdminReport(id, payload); await this.reload(); if (window.showToast) showToast('Report updated.', 'success'); },
+        async actUser(id, payload) { await updateAdminUserSafety(id, payload); await this.reload(); if (window.showToast) showToast('User updated.', 'success'); },
+      };
+    }
+  </script>
+</body>
+</html>

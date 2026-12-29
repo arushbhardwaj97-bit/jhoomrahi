@@ -4,6 +4,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
 const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
 const { assertOwnerOrAdmin } = require('../utils/ownership');
+const { createNotification } = require('../utils/notifications');
 
 const normalizeTripInput = (body = {}) => {
   const { image, images, ...rest } = body;
@@ -30,7 +31,9 @@ const getTrips = asyncHandler(async (req, res) => {
   const { search, destination, originCity, vibe, maxBudget, startAfter, sortBy } = req.query;
   const { page, limit, skip } = getPaginationParams(req.query);
 
-  const where = {};
+  const where = {
+    moderationStatus: 'APPROVED',
+  };
 
   if (destination) where.destination = { contains: destination, mode: 'insensitive' };
   if (originCity) where.originCity = { equals: originCity, mode: 'insensitive' };
@@ -254,6 +257,17 @@ const joinTrip = asyncHandler(async (req, res, next) => {
       },
     });
   });
+
+  if (trip.hostId && trip.hostId !== req.user.id) {
+    await createNotification(prisma, {
+      userId: trip.hostId,
+      type: 'TRIP_JOINED',
+      title: 'New squad member joined!',
+      message: `${req.user.name} joined your trip "${trip.title}".`,
+      link: `/travel/detail.html?id=${trip.id}`,
+      metadata: { tripId: trip.id, userId: req.user.id },
+    });
+  }
 
   return res.status(200).json({
     success: true,

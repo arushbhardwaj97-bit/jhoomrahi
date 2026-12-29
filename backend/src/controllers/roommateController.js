@@ -31,7 +31,9 @@ const getRoommates = asyncHandler(async (req, res) => {
   } = req.query;
   const { page, limit, skip } = getPaginationParams(req.query);
 
-  const where = {};
+  const where = {
+    moderationStatus: 'APPROVED',
+  };
 
   if (city) where.city = { equals: city, mode: 'insensitive' };
   if (sleepHabit) where.sleepHabit = { equals: sleepHabit, mode: 'insensitive' };

@@ -17,11 +17,11 @@ const { disconnectUserSessions } = require('../socket');
 
 const BCRYPT_SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS) || 12;
 
+const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
 const normalizeSecurityAnswer = (answer) => String(answer || '').trim().toLowerCase();
 
 /**
  * Extracts normalized user-agent and client IP address from the incoming request.
- * @param {import('express').Request} req
  */
 const extractClientMeta = (req) => {
   const rawUserAgent =
@@ -38,10 +38,6 @@ const extractClientMeta = (req) => {
 /**
  * Creates a persistent device Session record, embeds sessionId into the JWT
  * payloads, and attaches HttpOnly auth cookies to the response.
- *
- * @param {import('express').Request} req
- * @param {import('express').Response} res
- * @param {{ id: string, role: string }} user
  */
 const createSessionAndIssueTokens = async (req, res, user) => {
   const { userAgent, ipAddress } = extractClientMeta(req);
@@ -61,8 +57,13 @@ const createSessionAndIssueTokens = async (req, res, user) => {
     },
   });
 
-  const accessToken = generateAccessToken(user, session.id);
-  const refreshToken = generateRefreshToken(user, session.id);
+  const tokenUser = {
+    id: user.id,
+    role: user.role || 'USER',
+  };
+
+  const accessToken = generateAccessToken(tokenUser, session.id);
+  const refreshToken = generateRefreshToken(tokenUser, session.id);
   setAuthCookies(res, accessToken, refreshToken);
 
   return session;
@@ -87,14 +88,22 @@ const register = asyncHandler(async (req, res, next) => {
     securityAnswer2,
   } = req.body;
 
+  const normalizedEmail = normalizeEmail(email);
+
   const existingUser = await prisma.user.findUnique({
-    where: { email },
+    where: { email: normalizedEmail },
     select: { id: true },
   });
 
   if (existingUser) {
     return next(new AppError('An account with this email already exists.', 409));
   }
+
+  // SECURITY FIX: Never allow public self-registration as ADMIN/SUPERADMIN.
+  // Prisma UserRole enum values: STUDENT | PROFESSIONAL | OWNER | ADMIN
+  const ALLOWED_SELF_REGISTER_ROLES = ['STUDENT', 'PROFESSIONAL', 'OWNER'];
+  const requestedRole = String(role || 'STUDENT').trim().toUpperCase();
+  const safeRole = ALLOWED_SELF_REGISTER_ROLES.includes(requestedRole) ? requestedRole : 'STUDENT';
 
   const [hashedPassword, hashedAnswer1, hashedAnswer2] = await Promise.all([
     bcrypt.hash(password, BCRYPT_SALT_ROUNDS),
@@ -104,10 +113,10 @@ const register = asyncHandler(async (req, res, next) => {
 
   const user = await prisma.user.create({
     data: {
-      name,
-      email,
+      name: String(name || '').trim(),
+      email: normalizedEmail,
       password: hashedPassword,
-      role,
+      role: safeRole,
       city,
       avatar,
       securityQuestion1,
@@ -134,12 +143,15 @@ const register = asyncHandler(async (req, res, next) => {
  */
 const login = asyncHandler(async (req, res, next) => {
   const { email, password } = req.body;
+  const normalizedEmail = normalizeEmail(email);
 
   const userRecord = await prisma.user.findUnique({
-    where: { email },
+    where: { email: normalizedEmail },
     select: {
       ...SAFE_USER_SELECT,
       password: true,
+      isBanned: true,
+      banReason: true,
     },
   });
 
@@ -150,6 +162,15 @@ const login = asyncHandler(async (req, res, next) => {
   const isPasswordValid = await bcrypt.compare(password, userRecord.password);
   if (!isPasswordValid) {
     return next(new AppError('Invalid email or password.', 401));
+  }
+
+  if (userRecord.isBanned) {
+    return next(
+      new AppError(
+        userRecord.banReason || 'Your account has been suspended for policy violations.',
+        403
+      )
+    );
   }
 
   const { password: _removed, ...user } = userRecord;
@@ -194,6 +215,16 @@ const refresh = asyncHandler(async (req, res, next) => {
   if (!session || session.userId !== decoded.sub || !session.user) {
     clearAuthCookies(res);
     return next(new AppError('Session has been revoked or no longer exists.', 401));
+  }
+
+  if (session.user.isBanned) {
+    clearAuthCookies(res);
+    return next(
+      new AppError(
+        session.user.banReason || 'Your account has been suspended for policy violations.',
+        403
+      )
+    );
   }
 
   await prisma.session.update({
@@ -253,9 +284,10 @@ const getMe = asyncHandler(async (req, res) => {
  */
 const getSecurityQuestions = asyncHandler(async (req, res, next) => {
   const { email } = req.body;
+  const normalizedEmail = normalizeEmail(email);
 
   const user = await prisma.user.findUnique({
-    where: { email },
+    where: { email: normalizedEmail },
     select: {
       id: true,
       email: true,
@@ -269,9 +301,7 @@ const getSecurityQuestions = asyncHandler(async (req, res, next) => {
   }
 
   if (!user.securityQuestion1 || !user.securityQuestion2) {
-    return next(
-      new AppError('Security questions are not set up for this account.', 400)
-    );
+    return next(new AppError('Security questions are not set up for this account.', 400));
   }
 
   return res.status(200).json({
@@ -286,15 +316,16 @@ const getSecurityQuestions = asyncHandler(async (req, res, next) => {
 });
 
 /**
- * @desc    Step 2 of Forgot Password: Verify both security answers with bcrypt
+ * @desc    Step 2 of Forgot Password: Verify both security answers
  * @route   POST /api/v1/auth/forgot-password/verify
  * @access  Public
  */
 const verifySecurityAnswers = asyncHandler(async (req, res, next) => {
   const { email, securityAnswer1, securityAnswer2 } = req.body;
+  const normalizedEmail = normalizeEmail(email);
 
   const user = await prisma.user.findUnique({
-    where: { email },
+    where: { email: normalizedEmail },
     select: {
       id: true,
       email: true,
@@ -304,9 +335,7 @@ const verifySecurityAnswers = asyncHandler(async (req, res, next) => {
   });
 
   if (!user || !user.securityAnswer1 || !user.securityAnswer2) {
-    return next(
-      new AppError('Unable to verify security questions for this account.', 400)
-    );
+    return next(new AppError('Unable to verify security questions for this account.', 400));
   }
 
   const [isAnswer1Valid, isAnswer2Valid] = await Promise.all([
@@ -344,7 +373,7 @@ const resetPassword = asyncHandler(async (req, res, next) => {
     select: { id: true, email: true },
   });
 
-  if (!user || user.email !== decoded.email) {
+  if (!user || user.email !== normalizeEmail(decoded.email)) {
     return next(new AppError('Invalid or expired password reset session.', 401));
   }
 

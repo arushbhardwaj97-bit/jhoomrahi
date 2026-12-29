@@ -1219,6 +1219,19 @@ function chatApp() {
       const text = this.messageInput ? this.messageInput.trim() : "";
       if (!text || !this.activeChat) return;
 
+      if (typeof detectClientChatSafetyViolations === "function") {
+        const violations = detectClientChatSafetyViolations(text);
+        if (violations.length > 0) {
+          const msg = `Sharing ${violations.join(", ")} is blocked on JhoomRahi to prevent scams. Repeated attempts trigger warnings & account suspension. Use Masked Call instead.`;
+          if (typeof this.showRedWarningToast === "function") {
+            this.showRedWarningToast(msg);
+          } else if (typeof showToast === "function") {
+            showToast(msg, "error");
+          }
+          return;
+        }
+      }
+
       this.sendMessage(this.activeChat.id, text, "TEXT");
     },
 

@@ -1,46 +1,328 @@
 const prisma = require('../config/db');
+const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const { SAFE_USER_SELECT } = require('../middlewares/authMiddleware');
+const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
+const { getBlockedUserIds, isBlockedBetween } = require('../utils/blocks');
 
 /**
- * @desc    Search registered users by name (excluding current user)
+ * Helper to build a viewer-relative connection state map for a list of target user IDs.
+ */
+async function buildConnectionStateMap(viewerId, targetUserIds) {
+  const map = new Map();
+  if (!viewerId || targetUserIds.length === 0) return map;
+
+  const connections = await prisma.connection.findMany({
+    where: {
+      OR: [
+        { senderId: viewerId, receiverId: { in: targetUserIds } },
+        { receiverId: viewerId, senderId: { in: targetUserIds } },
+      ],
+    },
+    select: {
+      id: true,
+      senderId: true,
+      receiverId: true,
+      status: true,
+    },
+  });
+
+  for (const conn of connections) {
+    const isSender = conn.senderId === viewerId;
+    const otherId = isSender ? conn.receiverId : conn.senderId;
+    let state = 'none';
+    if (conn.status === 'ACCEPTED') state = 'connected';
+    else if (conn.status === 'PENDING') state = isSender ? 'pending_sent' : 'pending_received';
+    else if (conn.status === 'DECLINED') state = 'declined';
+
+    map.set(otherId, {
+      connectionId: conn.id,
+      status: conn.status,
+      state,
+      direction: isSender ? 'sent' : 'received',
+    });
+  }
+
+  return map;
+}
+
+/**
+ * @desc    Search registered users by name/city/college (excluding current user & blocked users)
  * @route   GET /api/v1/users/search?q=name
  * @access  Private
  */
 const searchUsers = asyncHandler(async (req, res) => {
   const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const blockedIds = await getBlockedUserIds(prisma, req.user.id);
+  const excludedIds = [req.user.id, ...Array.from(blockedIds)];
 
   const where = {
-    id: { not: req.user.id },
+    id: { notIn: excludedIds },
+    isBanned: false,
   };
 
   if (query) {
-    where.name = {
-      contains: query,
-      mode: 'insensitive',
-    };
+    where.OR = [
+      { name: { contains: query, mode: 'insensitive' } },
+      { city: { contains: query, mode: 'insensitive' } },
+      { college: { contains: query, mode: 'insensitive' } },
+    ];
   }
 
   const users = await prisma.user.findMany({
     where,
-    take: 20,
+    take: 25,
     orderBy: query ? { name: 'asc' } : { createdAt: 'desc' },
     select: {
       id: true,
       name: true,
       avatar: true,
       role: true,
+      city: true,
+      showCity: true,
+      college: true,
+      isVerified: true,
+      trustScore: true,
+      allowConnectionRequests: true,
     },
+  });
+
+  const connMap = await buildConnectionStateMap(
+    req.user.id,
+    users.map((u) => u.id)
+  );
+
+  const enriched = users.map((u) => {
+    const conn = connMap.get(u.id) || { connectionId: null, status: null, state: 'none', direction: null };
+    return {
+      id: u.id,
+      name: u.name,
+      avatar: u.avatar,
+      role: u.role,
+      city: u.showCity ? u.city : null,
+      college: u.college,
+      isVerified: u.isVerified,
+      trustScore: u.trustScore,
+      allowConnectionRequests: u.allowConnectionRequests,
+      connection: conn,
+    };
   });
 
   return res.status(200).json({
     success: true,
-    data: { users },
+    data: { users: enriched },
   });
 });
 
 /**
- * @desc    Update authenticated user's profile
+ * @desc    View any user's public profile (respecting privacy controls & blocks)
+ * @route   GET /api/v1/users/:id
+ * @access  Public (optionally authenticated for connection/block context)
+ */
+const getPublicUserProfile = asyncHandler(async (req, res, next) => {
+  const targetId = req.params.id;
+  const viewerId = req.user?.id || null;
+  const isSelf = viewerId === targetId;
+  const isAdmin = req.user?.role === 'ADMIN';
+
+  const target = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: {
+      id: true,
+      name: true,
+      avatar: true,
+      role: true,
+      isVerified: true,
+      trustScore: true,
+      streakCount: true,
+      city: true,
+      college: true,
+      bio: true,
+      interests: true,
+      isPrivate: true,
+      showCity: true,
+      showSaved: true,
+      allowConnectionRequests: true,
+      isBanned: true,
+      createdAt: true,
+    },
+  });
+
+  if (!target) {
+    return next(new AppError('User profile not found.', 404));
+  }
+
+  let blockedByMe = false;
+  let blockedByThem = false;
+  let connection = { connectionId: null, status: null, state: 'none', direction: null };
+
+  if (viewerId && !isSelf) {
+    const blocks = await prisma.userBlock.findMany({
+      where: {
+        OR: [
+          { blockerId: viewerId, blockedId: targetId },
+          { blockerId: targetId, blockedId: viewerId },
+        ],
+      },
+      select: { blockerId: true, blockedId: true },
+    });
+    blockedByMe = blocks.some((b) => b.blockerId === viewerId);
+    blockedByThem = blocks.some((b) => b.blockerId === targetId);
+
+    if (!blockedByMe && !blockedByThem) {
+      const connMap = await buildConnectionStateMap(viewerId, [targetId]);
+      connection = connMap.get(targetId) || connection;
+    } else {
+      connection = { connectionId: null, status: null, state: 'blocked', direction: null };
+    }
+  }
+
+  const canSeeFullProfile =
+    isSelf ||
+    isAdmin ||
+    (!blockedByThem && (!target.isPrivate || connection.state === 'connected'));
+
+  let ownedPGs = [];
+  let hostedTrips = [];
+  let roommateProfile = null;
+  let connectionsList = [];
+
+  if (canSeeFullProfile && !target.isBanned) {
+    const approvedFilter = isSelf || isAdmin ? {} : { moderationStatus: 'APPROVED' };
+
+    const [pgs, trips, roommate, acceptedConns] = await prisma.$transaction([
+      prisma.pG.findMany({
+        where: { ownerId: targetId, ...approvedFilter },
+        take: 12,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          title: true,
+          area: true,
+          city: true,
+          rent: true,
+          images: true,
+          isVerified: true,
+          rating: true,
+          isDemoData: true,
+          dataSource: true,
+          moderationStatus: true,
+        },
+      }),
+      prisma.trip.findMany({
+        where: { hostId: targetId, ...approvedFilter },
+        take: 12,
+        orderBy: { startDate: 'asc' },
+        select: {
+          id: true,
+          title: true,
+          destination: true,
+          startDate: true,
+          endDate: true,
+          budget: true,
+          coverImage: true,
+          totalSlots: true,
+          _count: { select: { participants: true } },
+        },
+      }),
+      prisma.roommateProfile.findFirst({
+        where: { userId: targetId, ...approvedFilter },
+        select: {
+          id: true,
+          sleepHabit: true,
+          foodHabit: true,
+          cleanliness: true,
+          budget: true,
+          city: true,
+          targetAreas: true,
+          seekingGender: true,
+          hasFlat: true,
+          moveInDate: true,
+          bio: true,
+          hobbies: true,
+        },
+      }),
+      prisma.connection.findMany({
+        where: {
+          status: 'ACCEPTED',
+          OR: [{ senderId: targetId }, { receiverId: targetId }],
+        },
+        take: 24,
+        orderBy: { updatedAt: 'desc' },
+        include: {
+          sender: { select: PUBLIC_USER_SELECT },
+          receiver: { select: PUBLIC_USER_SELECT },
+        },
+      }),
+    ]);
+
+    ownedPGs = pgs;
+    hostedTrips = trips;
+    roommateProfile = roommate;
+
+    const peerUsers = acceptedConns.map((c) => (c.senderId === targetId ? c.receiver : c.sender));
+    const viewerConnMap = viewerId
+      ? await buildConnectionStateMap(
+          viewerId,
+          peerUsers.map((p) => p.id).filter((id) => id !== viewerId)
+        )
+      : new Map();
+
+    connectionsList = peerUsers.map((peer) => ({
+      ...peer,
+      isSelf: peer.id === viewerId,
+      connection:
+        peer.id === viewerId
+          ? { connectionId: null, status: null, state: 'self', direction: null }
+          : viewerConnMap.get(peer.id) || {
+              connectionId: null,
+              status: null,
+              state: 'none',
+              direction: null,
+            },
+    }));
+  }
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      user: {
+        id: target.id,
+        name: target.name,
+        avatar: target.avatar,
+        role: target.role,
+        isVerified: target.isVerified,
+        trustScore: target.trustScore,
+        streakCount: target.streakCount,
+        city: isSelf || isAdmin || target.showCity ? target.city : null,
+        college: canSeeFullProfile ? target.college : null,
+        bio: canSeeFullProfile ? target.bio : null,
+        interests: canSeeFullProfile ? target.interests : [],
+        isPrivate: target.isPrivate,
+        allowConnectionRequests: target.allowConnectionRequests,
+        isBanned: target.isBanned,
+        createdAt: target.createdAt,
+      },
+      isSelf,
+      canSeeFullProfile,
+      blockedByMe,
+      blockedByThem,
+      connection,
+      ownedPGs,
+      hostedTrips,
+      roommateProfile,
+      connections: connectionsList,
+      counts: {
+        pgs: ownedPGs.length,
+        trips: hostedTrips.length,
+        connections: connectionsList.length,
+      },
+    },
+  });
+});
+
+/**
+ * @desc    Update authenticated user's profile & privacy settings
  * @route   PUT /api/v1/users/me
  * @access  Private
  */
@@ -58,7 +340,121 @@ const updateMyProfile = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * @desc    List users blocked by the authenticated user
+ * @route   GET /api/v1/users/blocked
+ * @access  Private
+ */
+const getBlockedUsers = asyncHandler(async (req, res) => {
+  const blocks = await prisma.userBlock.findMany({
+    where: { blockerId: req.user.id },
+    orderBy: { createdAt: 'desc' },
+    include: {
+      blocked: { select: PUBLIC_USER_SELECT },
+    },
+  });
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      blockedUsers: blocks.map((b) => ({
+        blockId: b.id,
+        reason: b.reason,
+        createdAt: b.createdAt,
+        user: b.blocked,
+      })),
+    },
+  });
+});
+
+/**
+ * @desc    Block a user (also removes any existing connection between both users)
+ * @route   POST /api/v1/users/:id/block
+ * @access  Private
+ */
+const blockUser = asyncHandler(async (req, res, next) => {
+  const targetId = req.params.id;
+  if (targetId === req.user.id) {
+    return next(new AppError('You cannot block yourself.', 400));
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: { id: true, name: true },
+  });
+  if (!target) {
+    return next(new AppError('Target user not found.', 404));
+  }
+
+  const existing = await prisma.userBlock.findUnique({
+    where: { blockerId_blockedId: { blockerId: req.user.id, blockedId: targetId } },
+    select: { id: true },
+  });
+  if (existing) {
+    return res.status(200).json({
+      success: true,
+      message: `${target.name} is already blocked.`,
+      data: { blocked: true, userId: targetId },
+    });
+  }
+
+  await prisma.$transaction([
+    prisma.userBlock.create({
+      data: {
+        blockerId: req.user.id,
+        blockedId: targetId,
+        reason: req.body?.reason || null,
+      },
+    }),
+    prisma.connection.deleteMany({
+      where: {
+        OR: [
+          { senderId: req.user.id, receiverId: targetId },
+          { senderId: targetId, receiverId: req.user.id },
+        ],
+      },
+    }),
+  ]);
+
+  return res.status(201).json({
+    success: true,
+    message: `${target.name} has been blocked.`,
+    data: { blocked: true, userId: targetId },
+  });
+});
+
+/**
+ * @desc    Unblock a previously blocked user
+ * @route   DELETE /api/v1/users/:id/block
+ * @access  Private
+ */
+const unblockUser = asyncHandler(async (req, res, next) => {
+  const targetId = req.params.id;
+  const existing = await prisma.userBlock.findUnique({
+    where: { blockerId_blockedId: { blockerId: req.user.id, blockedId: targetId } },
+    select: { id: true },
+  });
+
+  if (!existing) {
+    return next(new AppError('User is not blocked.', 404));
+  }
+
+  await prisma.userBlock.delete({ where: { id: existing.id } });
+
+  return res.status(200).json({
+    success: true,
+    message: 'User unblocked successfully.',
+    data: { blocked: false, userId: targetId },
+  });
+});
+
 module.exports = {
   searchUsers,
+  getPublicUserProfile,
   updateMyProfile,
+  getBlockedUsers,
+  blockUser,
+  unblockUser,
+  buildConnectionStateMap,
+  isBlockedBetween,
 };

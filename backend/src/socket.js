@@ -4,6 +4,8 @@ const prisma = require('./config/db');
 const { verifyAccessToken } = require('./utils/jwt');
 const { SAFE_USER_SELECT, resolveAuthenticatedSession } = require('./middlewares/authMiddleware');
 const { PUBLIC_USER_SELECT } = require('./utils/userSelect');
+const { containsPhoneNumber, enforceChatSafety } = require('./utils/chatSafety');
+const { isBlockedBetween } = require('./utils/blocks');
 
 let ioInstance = null;
 
@@ -97,22 +99,8 @@ const socketEndCallSchema = z
   .strict();
 
 /**
- * Regex patterns for detecting phone numbers (PII) before persisting messages.
- * Targets 10-digit Indian mobile numbers (with optional +91/91/0 prefix and separators)
- * as well as standard 10-digit formatted phone numbers without flagging rent/dates.
+ * Phone number detection is delegated to ./utils/chatSafety (`containsPhoneNumber`).
  */
-const INDIAN_PHONE_REGEX = /(?<!\d)(?:\+?91[\s.-]?|0)?[6-9](?:[\s.-]?\d){9}(?!\d)/;
-const GENERIC_PHONE_REGEX = /(?<!\d)(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/;
-
-/**
- * Checks whether message text contains a phone number.
- * @param {string} text
- * @returns {boolean}
- */
-const containsPhoneNumber = (text) => {
-  if (typeof text !== 'string') return false;
-  return INDIAN_PHONE_REGEX.test(text) || GENERIC_PHONE_REGEX.test(text);
-};
 
 /**
  * Parses an HTTP Cookie header string into a key-value map.
@@ -147,12 +135,22 @@ const parseCookies = (cookieHeader) => {
  * Builds the CORS origin validator matching Express HTTP CORS configuration.
  */
 const getAllowedOrigins = () => {
-  const envOrigins = (process.env.CORS_ORIGIN || '')
+  const rawEnv = [process.env.CORS_ORIGIN, process.env.CORS_ALLOWED_ORIGINS]
+    .filter(Boolean)
+    .join(',');
+  const envOrigins = rawEnv
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
 
-  return Array.from(new Set(['https://jhoomrahi.vercel.app', ...envOrigins]));
+  return Array.from(
+    new Set([
+      'https://jhoomrahi.vercel.app',
+      'http://localhost:5500',
+      'http://127.0.0.1:5500',
+      ...envOrigins,
+    ])
+  );
 };
 
 /**
@@ -485,17 +483,55 @@ const initSocket = (httpServer) => {
           return;
         }
 
-        // Server-side PII Blocking (Phone numbers)
-        if (containsPhoneNumber(text)) {
-          const blockedPayload = {
+        // Check if sender is banned or blocked by/blocking the peer in 1-on-1 chat
+        if (socket.user?.isBanned) {
+          const bannedPayload = {
             chatId,
-            reason: 'PII_DETECTED',
-            message:
-              'Sharing phone numbers is blocked for your safety. Keep conversations inside JhoomRahi!',
+            reason: 'ACCOUNT_BANNED',
+            message: socket.user.banReason || 'Your account has been suspended.',
           };
-          socket.emit('message_blocked', blockedPayload);
-          if (sendAck) sendAck({ success: false, blocked: true, ...blockedPayload });
+          socket.emit('message_blocked', bannedPayload);
+          if (sendAck) sendAck({ success: false, blocked: true, ...bannedPayload });
           return;
+        }
+
+        if (!chat.isGroup && participantIds.length === 2) {
+          const peerId = participantIds.find((id) => id !== userId);
+          if (peerId && (await isBlockedBetween(prisma, userId, peerId))) {
+            const blockedUserPayload = {
+              chatId,
+              reason: 'USER_BLOCKED',
+              message: 'Messaging is unavailable because one of you has blocked the other.',
+            };
+            socket.emit('message_blocked', blockedUserPayload);
+            if (sendAck) sendAck({ success: false, blocked: true, ...blockedUserPayload });
+            return;
+          }
+        }
+
+        // Server-side Safety Filtering (Phone, Email, UPI ID, External Links + Warn/Ban policy)
+        if (type === 'TEXT') {
+          const safety = await enforceChatSafety(prisma, socket.user, text, chatId);
+          if (safety.blocked) {
+            socket.user.warningCount = safety.warningCount;
+            if (safety.isBanned) socket.user.isBanned = true;
+            const blockedPayload = {
+              chatId,
+              reason: safety.isBanned ? 'ACCOUNT_BANNED' : 'CHAT_SAFETY_VIOLATION',
+              violations: safety.violations,
+              actionTaken: safety.actionTaken,
+              warningCount: safety.warningCount,
+              isBanned: safety.isBanned,
+              message: safety.message,
+            };
+            socket.emit('message_blocked', blockedPayload);
+            if (safety.isBanned) {
+              socket.emit('account_banned', { message: safety.message });
+              socket.disconnect(true);
+            }
+            if (sendAck) sendAck({ success: false, blocked: true, ...blockedPayload });
+            return;
+          }
         }
 
         // Ensure all online participants are in the room (handles newly created chats)

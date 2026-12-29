@@ -16,30 +16,46 @@ const connectionRoutes = require('./routes/connectionRoutes');
 const chatRoutes = require('./routes/chatRoutes');
 const userRoutes = require('./routes/userRoutes');
 const placeRoutes = require('./routes/placeRoutes');
+const reportRoutes = require('./routes/reportRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
+const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
 
-// Respect X-Forwarded-* headers when deployed behind a reverse proxy (e.g., Render, Railway, Nginx)
+// Reverse proxy (Render/Railway/Nginx) support
 app.set('trust proxy', 1);
 
-// 1. Security HTTP Headers
-app.use(helmet());
-
-// 2. Strict CORS Whitelist
-const envOrigins = (process.env.CORS_ORIGIN || '')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-
-const allowedOrigins = Array.from(
-  new Set(['https://jhoomrahi.vercel.app', ...envOrigins])
+// 1. Security Headers (cross-origin images allow karo taaki Vercel pe images load ho)
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
 );
+
+// 2. CORS Whitelist (Vercel + Localhost + Env)
+const getAllowedOrigins = () => {
+  const rawEnv = [process.env.CORS_ORIGIN, process.env.CORS_ALLOWED_ORIGINS]
+    .filter(Boolean)
+    .join(',');
+  const envOrigins = rawEnv
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  return Array.from(
+    new Set([
+      'https://jhoomrahi.vercel.app',
+      'http://localhost:5500',
+      'http://127.0.0.1:5500',
+      ...envOrigins,
+    ])
+  );
+};
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow server-to-server / curl / same-origin requests with no Origin header
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin || getAllowedOrigins().includes(origin)) {
         return callback(null, true);
       }
       return callback(new AppError(`Origin '${origin}' is not allowed by CORS policy.`, 403));
@@ -50,10 +66,10 @@ app.use(
   })
 );
 
-// 3. Request Logging
+// 3. Logging
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 
-// 4. Global API Rate Limiting
+// 4. Rate Limiting
 const apiLimiter = rateLimit({
   windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
   max: Number(process.env.RATE_LIMIT_MAX_REQUESTS) || 100,
@@ -67,7 +83,7 @@ const apiLimiter = rateLimit({
 });
 app.use('/api', apiLimiter);
 
-// 5. Body & Cookie Parsers
+// 5. Parsers (sirf ek baar)
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.use(cookieParser());
@@ -92,8 +108,11 @@ app.use('/api/v1/connections', connectionRoutes);
 app.use('/api/v1/chats', chatRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/discover', placeRoutes);
+app.use('/api/v1/reports', reportRoutes);
+app.use('/api/v1/notifications', notificationRoutes);
+app.use('/api/v1/admin', adminRoutes);
 
-// 8. 404 & Global Error Handling
+// 8. 404 & Error Handler
 app.use(notFound);
 app.use(errorHandler);
 

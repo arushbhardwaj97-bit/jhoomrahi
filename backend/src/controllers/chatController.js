@@ -3,7 +3,8 @@ const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
 const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
-const { containsPhoneNumber } = require('../socket');
+const { enforceChatSafety } = require('../utils/chatSafety');
+const { isBlockedBetween } = require('../utils/blocks');
 
 /**
  * Verifies the chat exists and the authenticated user is a participant (BOLA).
@@ -144,9 +145,13 @@ const createChat = asyncHandler(async (req, res, next) => {
     return next(new AppError('One or more participant IDs do not exist.', 404));
   }
 
-  // Deduplicate 1-on-1 direct chats
+  // Deduplicate 1-on-1 direct chats & check blocks
   if (!isGroup && uniqueParticipantIds.length === 2) {
     const otherUserId = uniqueParticipantIds.find((id) => id !== req.user.id);
+    if (await isBlockedBetween(prisma, req.user.id, otherUserId)) {
+      return next(new AppError('Messaging is unavailable because one of you has blocked the other.', 403));
+    }
+
     const existingDirectChat = await prisma.chat.findFirst({
       where: {
         isGroup: false,
@@ -196,16 +201,35 @@ const createChat = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 const sendMessage = asyncHandler(async (req, res) => {
-  await assertChatParticipant(req.params.id, req.user.id);
+  const chat = await assertChatParticipant(req.params.id, req.user.id);
+
+  // Enforce block checks for direct 1-on-1 chats
+  if (!chat.isGroup && chat.participants.length === 2) {
+    const other = chat.participants.find((p) => p.id !== req.user.id);
+    if (other && (await isBlockedBetween(prisma, req.user.id, other.id))) {
+      throw new AppError('You cannot send messages in this conversation because a user is blocked.', 403);
+    }
+  }
 
   const { text, type } = req.body;
   const normalizedType = String(type || 'TEXT').toUpperCase();
 
-  if (normalizedType === 'TEXT' && containsPhoneNumber(text)) {
-    throw new AppError(
-      'Sharing phone numbers is disabled for your safety and privacy. Please use Masked Call instead.',
-      400
-    );
+  if (normalizedType === 'TEXT') {
+    const safety = await enforceChatSafety(prisma, req.user, text, req.params.id);
+    if (safety.blocked) {
+      return res.status(safety.isBanned ? 403 : 400).json({
+        success: false,
+        status: 'fail',
+        code: safety.isBanned ? 'ACCOUNT_BANNED' : 'CHAT_SAFETY_VIOLATION',
+        message: safety.message,
+        data: {
+          violations: safety.violations,
+          actionTaken: safety.actionTaken,
+          warningCount: safety.warningCount,
+          isBanned: safety.isBanned,
+        },
+      });
+    }
   }
 
   const [message] = await prisma.$transaction([

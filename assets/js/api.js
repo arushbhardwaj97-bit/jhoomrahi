@@ -7,8 +7,12 @@
  */
 
 const USE_MOCK = false;
-const API_BASE_URL = 'https://jhoomrahi-backend.onrender.com/api/v1';
-const SOCKET_BASE_URL = 'https://jhoomrahi-backend.onrender.com';
+const API_BASE_URL =
+  (typeof window !== "undefined" && window.JHOOMRAHI_API_BASE) ||
+  "https://jhoomrahi-backend.onrender.com/api/v1";
+const SOCKET_BASE_URL =
+  (typeof window !== "undefined" && window.JHOOMRAHI_SOCKET_BASE) ||
+  "https://jhoomrahi-backend.onrender.com";
 const MOCK_LATENCY_MS = 60;
 
 /**
@@ -498,8 +502,23 @@ async function getPGs(filters = {}) {
   }
 
   const qs = buildQueryString(normalized);
-  const res = await apiRequest(`/pgs${qs}`, { method: "GET" });
-  return res?.data?.pgs || [];
+  try {
+    const res = await apiRequest(`/pgs${qs}`, { method: "GET", silent: true });
+    return res?.data?.pgs || [];
+  } catch (firstErr) {
+    // Retry once silently for Render cold-start / transient 502-504 blips
+    const retryable = firstErr?.isNetworkError || [502, 503, 504].includes(firstErr?.status);
+    if (retryable) {
+      await new Promise((r) => setTimeout(r, 1200));
+      const res = await apiRequest(`/pgs${qs}`, {
+        method: "GET",
+        silent: true,
+        fallbackToast: "Failed to load stays. Please try again.",
+      });
+      return res?.data?.pgs || [];
+    }
+    throw firstErr;
+  }
 }
 
 /**
@@ -1359,4 +1378,201 @@ async function deleteConnection(connectionId) {
     method: "DELETE",
     fallbackToast: "Failed to remove connection. Please try again.",
   });
+}
+
+/* ========================================================================= */
+/* 10. PUBLIC PROFILES, BLOCKING, REPORTING & NOTIFICATIONS                  */
+/* ========================================================================= */
+
+async function getPublicUserProfile(userId) {
+  const res = await apiRequest(`/users/${encodeURIComponent(userId)}`, {
+    method: "GET",
+    fallbackToast: "Unable to load user profile.",
+  });
+  return res?.data || null;
+}
+
+async function blockUser(userId, reason = "") {
+  return apiRequest(`/users/${encodeURIComponent(userId)}/block`, {
+    method: "POST",
+    body: JSON.stringify(reason ? { reason } : {}),
+    fallbackToast: "Failed to block user.",
+  });
+}
+
+async function unblockUser(userId) {
+  return apiRequest(`/users/${encodeURIComponent(userId)}/block`, {
+    method: "DELETE",
+    fallbackToast: "Failed to unblock user.",
+  });
+}
+
+async function getBlockedUsers() {
+  const res = await apiRequest("/users/blocked", {
+    method: "GET",
+    silent: true,
+  });
+  return res?.data?.blockedUsers || [];
+}
+
+async function submitReport(payload) {
+  return apiRequest("/reports", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    fallbackToast: "Failed to submit report. Please try again.",
+  });
+}
+
+async function getNotifications(unreadOnly = false) {
+  const qs = unreadOnly ? "?unreadOnly=true" : "";
+  const res = await apiRequest(`/notifications${qs}`, {
+    method: "GET",
+    silent: true,
+  });
+  return res?.data || { notifications: [], unreadCount: 0 };
+}
+
+async function markNotificationRead(id) {
+  return apiRequest(`/notifications/${encodeURIComponent(id)}/read`, {
+    method: "PATCH",
+    silent: true,
+  });
+}
+
+async function markAllNotificationsRead() {
+  return apiRequest("/notifications/read-all", {
+    method: "PATCH",
+    silent: true,
+  });
+}
+
+async function getMyPGs() {
+  const res = await apiRequest("/pgs/mine", {
+    method: "GET",
+    silent: true,
+  });
+  return res?.data?.pgs || [];
+}
+
+/* ========================================================================= */
+/* 11. DISCOVER CITIES, COLLEGES & COMMUNITY POST CRUD                       */
+/* ========================================================================= */
+
+async function getDiscoverCities() {
+  const res = await apiRequest("/discover/cities", {
+    method: "GET",
+    silent: true,
+  });
+  return res?.data || { cities: [], meta: {} };
+}
+
+async function getCityBySlug(slug) {
+  const res = await apiRequest(`/discover/cities/${encodeURIComponent(slug)}`, {
+    method: "GET",
+    silent: true,
+  });
+  return res?.data || null;
+}
+
+async function updateCommunityPost(communityId, postId, payload) {
+  const res = await apiRequest(
+    `/communities/${encodeURIComponent(communityId)}/posts/${encodeURIComponent(postId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+      fallbackToast: "Failed to update post.",
+    }
+  );
+  return res?.data?.post || res?.data;
+}
+
+async function deleteCommunityPost(communityId, postId) {
+  return apiRequest(
+    `/communities/${encodeURIComponent(communityId)}/posts/${encodeURIComponent(postId)}`,
+    {
+      method: "DELETE",
+      fallbackToast: "Failed to delete post.",
+    }
+  );
+}
+
+/* ========================================================================= */
+/* 12. ADMIN & MODERATION PANEL                                              */
+/* ========================================================================= */
+
+async function getAdminStats() {
+  const res = await apiRequest("/admin/stats", { method: "GET", silent: true });
+  return res?.data?.stats || null;
+}
+
+async function getAdminModerationQueue(status = "") {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  const res = await apiRequest(`/admin/moderation${qs}`, { method: "GET", silent: true });
+  return res?.data || { pgs: [], trips: [], posts: [], reports: [], safetyEvents: [] };
+}
+
+async function moderatePG(pgId, payload) {
+  return apiRequest(`/admin/pgs/${encodeURIComponent(pgId)}/moderate`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    fallbackToast: "Failed to moderate PG listing.",
+  });
+}
+
+async function moderateTrip(tripId, payload) {
+  return apiRequest(`/admin/trips/${encodeURIComponent(tripId)}/moderate`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    fallbackToast: "Failed to moderate trip.",
+  });
+}
+
+async function moderatePost(postId, payload) {
+  return apiRequest(`/admin/posts/${encodeURIComponent(postId)}/moderate`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    fallbackToast: "Failed to moderate post.",
+  });
+}
+
+async function updateAdminReport(reportId, payload) {
+  return apiRequest(`/admin/reports/${encodeURIComponent(reportId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    fallbackToast: "Failed to update report.",
+  });
+}
+
+async function getAdminUsers(q = "") {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : "";
+  const res = await apiRequest(`/admin/users${qs}`, { method: "GET", silent: true });
+  return res?.data?.users || [];
+}
+
+async function updateAdminUserSafety(userId, payload) {
+  return apiRequest(`/admin/users/${encodeURIComponent(userId)}/safety`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    fallbackToast: "Failed to update user safety status.",
+  });
+}
+
+/* ========================================================================= */
+/* 13. CLIENT-SIDE CHAT SAFETY PRE-FLIGHT DETECTOR                           */
+/* ========================================================================= */
+
+function detectClientChatSafetyViolations(text) {
+  if (typeof text !== "string" || !text.trim()) return [];
+  const violations = [];
+  const phoneRe = /(?<!\d)(?:\+?91[\s.\-_]?|0)?[6-9](?:[\s.\-_]?\d){9}(?!\d)|(?<!\d)(?:\+?\d{1,3}[\s.\-_]?)?\(?\d{3}\)?[\s.\-_]?\d{3}[\s.\-_]?\d{4}(?!\d)/;
+  const emailRe = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|[a-zA-Z0-9._%+-]+\s*(?:\[|\(|\{)?\s*at\s*(?:\]|\)|\})?\s*[a-zA-Z0-9.-]+\s*(?:\[|\(|\{)?\s*dot\s*(?:\]|\)|\})?\s*(?:com|in|org|net)/i;
+  const upiRe = /\b[a-zA-Z0-9._-]{2,64}@(?:upi|ybl|ibl|axl|apl|abfspay|airtel|axisbank|hdfcbank|icici|kotak|okaxis|okhdfcbank|okicici|oksbi|paytm|sbi|yesbank|fam|jio)\b/i;
+  const textNoEmail = text.replace(new RegExp(emailRe.source, "gi"), " ");
+  const linkRe = /(?:https?:\/\/|www\.)\S+|\b(?:wa\.me|t\.me|bit\.ly|tinyurl\.com|chat\.whatsapp\.com|instagram\.com)\b|\b[a-zA-Z0-9-]+\.(?:com|in|co\.in|org|net|io|me|ly|app)\b/i;
+
+  if (phoneRe.test(text)) violations.push("phone number");
+  if (emailRe.test(text)) violations.push("email address");
+  if (upiRe.test(text)) violations.push("UPI ID");
+  if (linkRe.test(textNoEmail)) violations.push("external link");
+  return violations;
 }

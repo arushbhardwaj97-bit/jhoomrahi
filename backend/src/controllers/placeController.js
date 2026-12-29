@@ -2,6 +2,7 @@ const prisma = require('../config/db');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
+const { isGooglePlacesConfigured, fetchPlacesFromGoogle } = require('../utils/placesProvider');
 
 const SORT_MAP = {
   rank: [{ ratingPct: 'desc' }, { popularity: 'desc' }, { upvotes: 'desc' }],
@@ -250,9 +251,131 @@ const votePlace = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * @desc    List real Indian cities with localities count, colleges count, and provenance metadata
+ * @route   GET /api/v1/discover/cities
+ * @access  Public
+ */
+const getCities = asyncHandler(async (req, res) => {
+  const cities = await prisma.city.findMany({
+    orderBy: { name: 'asc' },
+    include: {
+      localities: { orderBy: { name: 'asc' } },
+      colleges: { orderBy: { name: 'asc' } },
+      _count: { select: { localities: true, colleges: true } },
+    },
+  });
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      cities,
+      meta: {
+        totalCities: cities.length,
+        livePlacesEnabled: isGooglePlacesConfigured(),
+        note: isGooglePlacesConfigured()
+          ? 'Live Google Places API integration enabled.'
+          : 'Serving curated public reference data. Configure GOOGLE_MAPS_API_KEY for live Google Places enrichment.',
+      },
+    },
+  });
+});
+
+/**
+ * @desc    Get detailed city guide by slug (localities, colleges, top places, PG counts)
+ * @route   GET /api/v1/discover/cities/:slug
+ * @access  Public
+ */
+const getCityBySlug = asyncHandler(async (req, res, next) => {
+  const slug = String(req.params.slug || '').trim().toLowerCase();
+  const city = await prisma.city.findUnique({
+    where: { slug },
+    include: {
+      localities: { orderBy: { name: 'asc' } },
+      colleges: { orderBy: { name: 'asc' } },
+    },
+  });
+
+  if (!city) {
+    return next(new AppError('City guide not found.', 404));
+  }
+
+  const [places, pgCount, tripCount] = await prisma.$transaction([
+    prisma.place.findMany({
+      where: { city: { equals: city.name, mode: 'insensitive' } },
+      take: 12,
+      orderBy: [{ ratingPct: 'desc' }, { popularity: 'desc' }],
+    }),
+    prisma.pG.count({
+      where: { city: { equals: city.name, mode: 'insensitive' }, moderationStatus: 'APPROVED' },
+    }),
+    prisma.trip.count({
+      where: {
+        OR: [
+          { originCity: { equals: city.name, mode: 'insensitive' } },
+          { destination: { contains: city.name, mode: 'insensitive' } },
+        ],
+        moderationStatus: 'APPROVED',
+      },
+    }),
+  ]);
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      city,
+      places,
+      stats: { pgCount, tripCount, placeCount: places.length },
+    },
+  });
+});
+
+/**
+ * @desc    Query live Google Places API if configured, otherwise clearly disclose fallback
+ * @route   GET /api/v1/discover/live-places?q=...
+ * @access  Public
+ */
+const searchLivePlaces = asyncHandler(async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (!q) {
+    return res.status(400).json({
+      success: false,
+      status: 'fail',
+      message: 'Query parameter q is required.',
+    });
+  }
+
+  if (!isGooglePlacesConfigured()) {
+    return res.status(200).json({
+      success: true,
+      data: {
+        liveAvailable: false,
+        dataSource: 'curated_seed',
+        isDemoData: true,
+        places: [],
+        message: 'GOOGLE_MAPS_API_KEY is not configured; using clearly labeled curated catalog data.',
+      },
+    });
+  }
+
+  const places = await fetchPlacesFromGoogle({ textQuery: q, maxResultCount: 10 });
+  return res.status(200).json({
+    success: true,
+    data: {
+      liveAvailable: true,
+      dataSource: 'google_places',
+      isDemoData: false,
+      places: places || [],
+    },
+  });
+});
+
 module.exports = {
   getPlaces,
   getTrendingPlaces,
   getPlaceById,
   votePlace,
+  getCities,
+  getCityBySlug,
+  searchLivePlaces,
 };

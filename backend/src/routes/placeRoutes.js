@@ -11,10 +11,16 @@ const {
   getTrendingPlaces,
   getPlaceById,
   votePlace,
+  getCities,
+  getCityBySlug,
+  searchLivePlaces,
 } = require('../controllers/placeController');
 
 const router = express.Router();
 
+router.get('/cities', getCities);
+router.get('/cities/:slug', getCityBySlug);
+router.get('/live-places', searchLivePlaces);
 router.get('/trending', optionalProtect, getTrendingPlaces);
 router.get('/places', optionalProtect, validate(placeQuerySchema, 'query'), getPlaces);
 router.get('/places/:id', optionalProtect, validate(placeIdParamSchema, 'params'), getPlaceById);

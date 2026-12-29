@@ -9,6 +9,7 @@ const {
 } = require('../validators/pgValidator');
 const {
   getPGs,
+  getMyPGs,
   getPGById,
   getSavedPGs,
   savePG,
@@ -21,6 +22,7 @@ const {
 const router = express.Router();
 
 router.get('/', validate(pgQuerySchema, 'query'), getPGs);
+router.get('/mine', protect, getMyPGs);
 router.get('/saved', protect, getSavedPGs);
 router.get('/:id', validate(pgIdParamSchema, 'params'), getPGById);
 

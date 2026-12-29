@@ -18,10 +18,11 @@ const getRefreshSecret = () => {
   return process.env.JWT_REFRESH_SECRET || getAccessSecret();
 };
 
+const isProduction = () =>
+  process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+
 /**
  * Generates a short-lived JWT access token (15m).
- * @param {{ id: string, role: string }} user
- * @param {string} [sessionId]
  */
 const generateAccessToken = (user, sessionId) => {
   const payload = {
@@ -29,18 +30,12 @@ const generateAccessToken = (user, sessionId) => {
     role: user.role,
     type: 'access',
   };
-
-  if (sessionId) {
-    payload.sessionId = sessionId;
-  }
-
+  if (sessionId) payload.sessionId = sessionId;
   return jwt.sign(payload, getAccessSecret(), { expiresIn: ACCESS_TOKEN_EXPIRY });
 };
 
 /**
  * Generates a long-lived JWT refresh token (7d).
- * @param {{ id: string, role: string }} user
- * @param {string} [sessionId]
  */
 const generateRefreshToken = (user, sessionId) => {
   const payload = {
@@ -48,18 +43,10 @@ const generateRefreshToken = (user, sessionId) => {
     role: user.role,
     type: 'refresh',
   };
-
-  if (sessionId) {
-    payload.sessionId = sessionId;
-  }
-
+  if (sessionId) payload.sessionId = sessionId;
   return jwt.sign(payload, getRefreshSecret(), { expiresIn: REFRESH_TOKEN_EXPIRY });
 };
 
-/**
- * Verifies an access token and ensures its token type is 'access'.
- * @param {string} token
- */
 const verifyAccessToken = (token) => {
   const decoded = jwt.verify(token, getAccessSecret());
   if (decoded.type !== 'access') {
@@ -70,10 +57,6 @@ const verifyAccessToken = (token) => {
   return decoded;
 };
 
-/**
- * Verifies a refresh token and ensures its token type is 'refresh'.
- * @param {string} token
- */
 const verifyRefreshToken = (token) => {
   const decoded = jwt.verify(token, getRefreshSecret());
   if (decoded.type !== 'refresh') {
@@ -84,25 +67,14 @@ const verifyRefreshToken = (token) => {
   return decoded;
 };
 
-/**
- * Generates a short-lived JWT token proving email OTP verification for signup (15m).
- * @param {string} email
- */
 const generateSignupToken = (email) => {
   return jwt.sign(
-    {
-      email,
-      type: 'signup_otp',
-    },
+    { email, type: 'signup_otp' },
     getAccessSecret(),
     { expiresIn: SIGNUP_TOKEN_EXPIRY }
   );
 };
 
-/**
- * Verifies a signup OTP token and ensures its token type is 'signup_otp'.
- * @param {string} token
- */
 const verifySignupToken = (token) => {
   const decoded = jwt.verify(token, getAccessSecret());
   if (decoded.type !== 'signup_otp' || !decoded.email) {
@@ -113,26 +85,14 @@ const verifySignupToken = (token) => {
   return decoded;
 };
 
-/**
- * Generates a short-lived JWT token proving security-question verification for password reset (10m).
- * @param {{ id: string, email: string }} user
- */
 const generatePasswordResetToken = (user) => {
   return jwt.sign(
-    {
-      sub: user.id,
-      email: user.email,
-      type: 'password_reset',
-    },
+    { sub: user.id, email: user.email, type: 'password_reset' },
     getAccessSecret(),
     { expiresIn: PASSWORD_RESET_TOKEN_EXPIRY }
   );
 };
 
-/**
- * Verifies a password reset token and ensures its token type is 'password_reset'.
- * @param {string} token
- */
 const verifyPasswordResetToken = (token) => {
   const decoded = jwt.verify(token, getAccessSecret());
   if (decoded.type !== 'password_reset' || !decoded.sub || !decoded.email) {
@@ -144,19 +104,20 @@ const verifyPasswordResetToken = (token) => {
 };
 
 /**
- * Builds shared cookie flags enforcing HttpOnly, Secure, and SameSite=None
- * so cross-domain HTTPS requests (Vercel frontend <-> Render backend) carry cookies.
+ * Cookie flags:
+ * - Production (Vercel frontend -> Render backend): SameSite=None + Secure=true
+ * - Local HTTP dev: SameSite=Lax + Secure=false
  */
-const getBaseCookieOptions = () => ({
-  httpOnly: true,
-  secure: true,
-  sameSite: 'none',
-  path: '/',
-});
+const getBaseCookieOptions = () => {
+  const prod = isProduction();
+  return {
+    httpOnly: true,
+    secure: prod,
+    sameSite: prod ? 'none' : 'lax',
+    path: '/',
+  };
+};
 
-/**
- * Attaches accessToken and refreshToken as HttpOnly cookies on the response.
- */
 const setAuthCookies = (res, accessToken, refreshToken) => {
   const baseOptions = getBaseCookieOptions();
 
@@ -171,12 +132,6 @@ const setAuthCookies = (res, accessToken, refreshToken) => {
   });
 };
 
-/**
- * Extracts sessionId from access/refresh cookies without failing on expiration,
- * used to clean up database sessions on logout.
- * @param {Record<string, string>|undefined} cookies
- * @returns {string|null}
- */
 const extractSessionIdFromCookies = (cookies) => {
   const candidates = [
     { token: cookies?.refreshToken, secret: getRefreshSecret(), expectedType: 'refresh' },
@@ -191,16 +146,12 @@ const extractSessionIdFromCookies = (cookies) => {
         return decoded.sessionId;
       }
     } catch {
-      // Ignore malformed tokens during logout cleanup
+      // ignore malformed tokens
     }
   }
-
   return null;
 };
 
-/**
- * Clears auth cookies using matching cookie attributes.
- */
 const clearAuthCookies = (res) => {
   const baseOptions = getBaseCookieOptions();
   res.clearCookie('accessToken', baseOptions);
@@ -208,6 +159,8 @@ const clearAuthCookies = (res) => {
 };
 
 module.exports = {
+  isProduction,
+  getBaseCookieOptions,
   generateAccessToken,
   generateRefreshToken,
   verifyAccessToken,

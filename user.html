@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Member Profile — JhoomRahi</title>
+  <meta name="description" content="View verified JhoomRahi member profile, listings, trips, roommate preferences, and connections.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%236366f1'/><text x='16' y='22' font-family='system-ui,sans-serif' font-size='18' font-weight='bold' fill='white' text-anchor='middle'>J</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: { primary: '#6366f1', 'primary-600': '#4f46e5', accent: '#a3e635', coral: '#fb7185', amber: '#f59e0b' },
+          fontFamily: { heading: ['"Space Grotesk"', 'sans-serif'], sans: ['Inter', 'sans-serif'] }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="assets/css/animations.css">
+  <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body class="min-h-screen bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased" x-data="publicProfileApp()" x-init="init()">
+
+  <!-- Sticky Navbar -->
+  <header class="sticky top-0 z-40 nav-glass border-b border-slate-200/70 dark:border-slate-800/70">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <button type="button" onclick="history.length > 1 ? history.back() : (location.href='dashboard.html')" class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" aria-label="Back">
+          <i data-lucide="arrow-left" class="w-5 h-5"></i>
+        </button>
+        <a href="index.html" class="flex items-center gap-2 font-heading font-bold text-xl">
+          <span class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center">J</span>
+          <span>Jhoom<span class="text-indigo-600 dark:text-indigo-400">Rahi</span></span>
+        </a>
+      </div>
+      <nav class="hidden md:flex items-center gap-5 text-sm font-medium text-slate-600 dark:text-slate-300">
+        <a href="stay/browse.html" class="hover:text-indigo-600">Stay</a>
+        <a href="stay/roommate-match.html" class="hover:text-indigo-600">Roommates</a>
+        <a href="travel/browse.html" class="hover:text-indigo-600">Travel</a>
+        <a href="discover/city.html" class="hover:text-indigo-600">Discover</a>
+        <a href="chat.html" class="hover:text-indigo-600">Chat</a>
+        <a href="profile.html" class="hover:text-indigo-600">My Profile</a>
+      </nav>
+      <button type="button" data-theme-toggle class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
+        <i data-lucide="moon" class="w-4 h-4 hidden dark:block"></i>
+        <i data-lucide="sun" class="w-4 h-4 block dark:hidden"></i>
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+    <!-- Loading -->
+    <template x-if="loading">
+      <div class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-8 animate-pulse space-y-4">
+        <div class="flex items-center gap-4">
+          <div class="w-20 h-20 rounded-2xl bg-slate-200 dark:bg-slate-800"></div>
+          <div class="space-y-2 flex-1">
+            <div class="h-6 bg-slate-200 dark:bg-slate-800 rounded w-1/3"></div>
+            <div class="h-4 bg-slate-200 dark:bg-slate-800 rounded w-1/4"></div>
+          </div>
+        </div>
+        <div class="h-24 bg-slate-200 dark:bg-slate-800 rounded-2xl"></div>
+      </div>
+    </template>
+
+    <!-- Error / Not Found -->
+    <template x-if="!loading && error">
+      <div class="rounded-3xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900 p-10 text-center space-y-4">
+        <i data-lucide="user-x" class="w-12 h-12 mx-auto text-rose-500"></i>
+        <h1 class="font-heading font-bold text-2xl" x-text="error"></h1>
+        <a href="stay/roommate-match.html" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-semibold hover:bg-indigo-700">Explore Community</a>
+      </div>
+    </template>
+
+    <!-- Profile Content -->
+    <template x-if="!loading && !error && profile">
+      <div class="space-y-6">
+        <!-- Hero Card -->
+        <section class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+            <div class="flex items-start sm:items-center gap-4 sm:gap-5">
+              <img :src="profile.user.avatar || fallbackAvatar(profile.user.name)" :alt="profile.user.name" class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-indigo-100 dark:border-indigo-900 shrink-0">
+              <div class="space-y-1.5 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h1 class="font-heading font-bold text-2xl sm:text-3xl truncate" x-text="profile.user.name"></h1>
+                  <span x-show="profile.user.isVerified" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
+                    <i data-lucide="badge-check" class="w-3.5 h-3.5"></i> Verified
+                  </span>
+                  <span x-show="profile.user.isBanned" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700">Suspended</span>
+                </div>
+                <p class="text-sm text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span class="font-semibold text-indigo-600 dark:text-indigo-400" x-text="profile.user.role"></span>
+                  <span x-show="profile.user.city" class="inline-flex items-center gap-1"><i data-lucide="map-pin" class="w-3.5 h-3.5"></i><span x-text="profile.user.city"></span></span>
+                  <span x-show="profile.user.college" class="inline-flex items-center gap-1"><i data-lucide="graduation-cap" class="w-3.5 h-3.5"></i><span x-text="profile.user.college"></span></span>
+                </p>
+                <div class="flex flex-wrap items-center gap-2 pt-1 text-xs font-semibold">
+                  <span class="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">Trust Score: <span x-text="profile.user.trustScore"></span>/100</span>
+                  <span class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"><span x-text="profile.counts.connections"></span> Connections</span>
+                  <span x-show="profile.user.isPrivate" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"><i data-lucide="lock" class="w-3 h-3"></i> Private</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-wrap items-center gap-2.5" x-show="!profile.isSelf && !profile.user.isBanned">
+              <template x-if="profile.blockedByMe">
+                <button type="button" @click="toggleBlock()" class="px-4 py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-semibold hover:bg-slate-300 dark:hover:bg-slate-700">Unblock User</button>
+              </template>
+              <template x-if="!profile.blockedByMe && !profile.blockedByThem">
+                <div class="flex flex-wrap items-center gap-2">
+                  <!-- Connect / Pending / Accept / Connected -->
+                  <button type="button"
+                    x-show="profile.connection.state === 'none' || profile.connection.state === 'declined'"
+                    :disabled="busy || profile.user.allowConnectionRequests === false"
+                    @click="connectUser(profile.user.id, true)"
+                    class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition-colors">
+                    <i data-lucide="user-plus" class="w-4 h-4"></i>
+                    <span x-text="profile.user.allowConnectionRequests === false ? 'Requests Off' : 'Connect'"></span>
+                  </button>
+
+                  <button type="button"
+                    x-show="profile.connection.state === 'pending_sent'"
+                    :disabled="busy"
+                    @click="cancelConnection(profile.connection.connectionId, true)"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-sm font-semibold hover:bg-amber-200">
+                    <i data-lucide="clock" class="w-4 h-4"></i> Pending (Cancel)
+                  </button>
+
+                  <template x-if="profile.connection.state === 'pending_received'">
+                    <div class="flex items-center gap-2">
+                      <button type="button" :disabled="busy" @click="respondConnection(profile.connection.connectionId, 'ACCEPTED')" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">Accept</button>
+                      <button type="button" :disabled="busy" @click="respondConnection(profile.connection.connectionId, 'DECLINED')" class="px-4 py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-semibold">Decline</button>
+                    </div>
+                  </template>
+
+                  <template x-if="profile.connection.state === 'connected'">
+                    <div class="flex items-center gap-2">
+                      <span class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-sm font-semibold">
+                        <i data-lucide="user-check" class="w-4 h-4"></i> Connected
+                      </span>
+                      <button type="button" @click="startMessage(profile.user.id)" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">
+                        <i data-lucide="message-circle" class="w-4 h-4"></i> Message
+                      </button>
+                    </div>
+                  </template>
+
+                  <button type="button" @click="reportModalOpen = true" class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-amber-600" title="Report User">
+                    <i data-lucide="flag" class="w-4 h-4"></i>
+                  </button>
+                  <button type="button" @click="toggleBlock()" class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600" title="Block User">
+                    <i data-lucide="ban" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </template>
+            </div>
+            <div x-show="profile.isSelf">
+              <a href="profile.html" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-semibold">Edit My Profile</a>
+            </div>
+          </div>
+
+          <p x-show="profile.canSeeFullProfile && profile.user.bio" class="mt-5 text-sm leading-relaxed text-slate-700 dark:text-slate-300 max-w-3xl" x-text="profile.user.bio"></p>
+
+          <div x-show="profile.canSeeFullProfile && profile.user.interests && profile.user.interests.length" class="mt-4 flex flex-wrap gap-2">
+            <template x-for="tag in profile.user.interests" :key="tag">
+              <span class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300" x-text="tag"></span>
+            </template>
+          </div>
+        </section>
+
+        <!-- Private Profile Notice -->
+        <section x-show="!profile.canSeeFullProfile" class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-10 text-center space-y-2">
+          <i data-lucide="lock" class="w-10 h-10 mx-auto text-slate-400"></i>
+          <h2 class="font-heading font-bold text-xl">This profile is private</h2>
+          <p class="text-sm text-slate-500">Connect with this member to see their listings, trips, roommate profile, and connections.</p>
+        </section>
+
+        <!-- Tabs -->
+        <template x-if="profile.canSeeFullProfile">
+          <div class="space-y-6">
+            <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
+              <button type="button" @click="tab = 'connections'" :class="tab === 'connections' ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Connections (<span x-text="profile.connections.length"></span>)</button>
+              <button type="button" @click="tab = 'listings'" :class="tab === 'listings' ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Listings (<span x-text="profile.ownedPGs.length"></span>)</button>
+              <button type="button" @click="tab = 'trips'" :class="tab === 'trips' ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Trips (<span x-text="profile.hostedTrips.length"></span>)</button>
+              <button type="button" @click="tab = 'roommate'" x-show="profile.roommateProfile" :class="tab === 'roommate' ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-slate-500'" class="px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap">Roommate Post</button>
+            </div>
+
+            <!-- Connections List (EVERY valid entry has a Connect button!) -->
+            <div x-show="tab === 'connections'" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <template x-for="person in profile.connections" :key="person.id">
+                <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between gap-3">
+                  <a :href="'user.html?id=' + encodeURIComponent(person.id)" class="flex items-center gap-3 min-w-0 flex-1 group">
+                    <img :src="person.avatar || fallbackAvatar(person.name)" :alt="person.name" class="w-11 h-11 rounded-xl object-cover shrink-0">
+                    <div class="min-w-0">
+                      <p class="font-semibold text-sm truncate group-hover:text-indigo-600 flex items-center gap-1">
+                        <span x-text="person.name"></span>
+                        <i x-show="person.isVerified" data-lucide="badge-check" class="w-3.5 h-3.5 text-emerald-500 shrink-0"></i>
+                      </p>
+                      <p class="text-xs text-slate-500 truncate" x-text="person.role"></p>
+                    </div>
+                  </a>
+                  <template x-if="!person.isSelf">
+                    <div>
+                      <button type="button"
+                        x-show="person.connection.state === 'none' || person.connection.state === 'declined'"
+                        @click="connectUser(person.id, false)"
+                        class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Connect</button>
+                      <span x-show="person.connection.state === 'pending_sent'" class="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-800 text-xs font-semibold">Pending</span>
+                      <span x-show="person.connection.state === 'pending_received'" class="px-3 py-1.5 rounded-lg bg-indigo-100 text-indigo-800 text-xs font-semibold">Respond</span>
+                      <span x-show="person.connection.state === 'connected'" class="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-semibold">Connected</span>
+                    </div>
+                  </template>
+                  <span x-show="person.isSelf" class="text-xs font-semibold text-slate-400">You</span>
+                </div>
+              </template>
+              <div x-show="profile.connections.length === 0" class="col-span-full rounded-2xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center text-sm text-slate-500">
+                No connections yet.
+              </div>
+            </div>
+
+            <!-- Listings Tab -->
+            <div x-show="tab === 'listings'" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <template x-for="pg in profile.ownedPGs" :key="pg.id">
+                <a :href="'stay/detail.html?id=' + encodeURIComponent(pg.id)" class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden hover:shadow-md transition-shadow">
+                  <img :src="(pg.images && pg.images[0]) || 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600'" class="w-full h-40 object-cover" :alt="pg.title">
+                  <div class="p-4 space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-semibold text-sm truncate" x-text="pg.title"></span>
+                      <span x-show="pg.isVerified" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Verified</span>
+                    </div>
+                    <p class="text-xs text-slate-500" x-text="pg.area + ', ' + pg.city"></p>
+                    <p class="text-sm font-bold text-indigo-600" x-text="'₹' + Number(pg.rent).toLocaleString('en-IN') + '/mo'"></p>
+                    <span x-show="pg.isDemoData" class="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">Curated Demo Data</span>
+                  </div>
+                </a>
+              </template>
+              <div x-show="profile.ownedPGs.length === 0" class="col-span-full rounded-2xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center text-sm text-slate-500">
+                No listings posted yet.
+              </div>
+            </div>
+
+            <!-- Trips Tab -->
+            <div x-show="tab === 'trips'" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <template x-for="trip in profile.hostedTrips" :key="trip.id">
+                <a :href="'travel/detail.html?id=' + encodeURIComponent(trip.id)" class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden hover:shadow-md transition-shadow">
+                  <img :src="trip.coverImage || 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=600'" class="w-full h-36 object-cover" :alt="trip.title">
+                  <div class="p-4 space-y-1">
+                    <p class="font-semibold text-sm truncate" x-text="trip.title"></p>
+                    <p class="text-xs text-slate-500" x-text="trip.destination"></p>
+                    <p class="text-sm font-bold text-rose-500" x-text="'₹' + Number(trip.budget).toLocaleString('en-IN') + ' est.'"></p>
+                  </div>
+                </a>
+              </template>
+              <div x-show="profile.hostedTrips.length === 0" class="col-span-full rounded-2xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center text-sm text-slate-500">
+                No trips hosted yet.
+              </div>
+            </div>
+
+            <!-- Roommate Post Tab -->
+            <div x-show="tab === 'roommate' && profile.roommateProfile" class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3">
+              <div class="flex flex-wrap gap-2 text-xs font-semibold">
+                <span class="px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300" x-text="'Budget: ₹' + Number(profile.roommateProfile?.budget || 0).toLocaleString('en-IN') + '/mo'"></span>
+                <span class="px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800" x-text="'Sleep: ' + (profile.roommateProfile?.sleepHabit || '')"></span>
+                <span class="px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800" x-text="'Food: ' + (profile.roommateProfile?.foodHabit || '')"></span>
+                <span class="px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800" x-text="'Cleanliness: ' + (profile.roommateProfile?.cleanliness || '')"></span>
+                <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700" x-show="profile.roommateProfile?.hasFlat">Has Flat</span>
+              </div>
+              <p class="text-sm text-slate-700 dark:text-slate-300" x-text="profile.roommateProfile?.bio || 'Looking for a compatible flatmate.'"></p>
+              <p class="text-xs text-slate-500" x-show="profile.roommateProfile?.moveInDate">Move-in: <strong x-text="profile.roommateProfile?.moveInDate"></strong></p>
+            </div>
+          </div>
+        </template>
+      </div>
+    </template>
+  </main>
+
+  <!-- Report Modal -->
+  <div x-show="reportModalOpen" x-cloak class="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" @click.self="reportModalOpen = false">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+      <h2 class="font-heading font-bold text-lg">Report User</h2>
+      <select x-model="reportReason" class="input w-full text-sm">
+        <option value="Harassment or abuse">Harassment or abuse</option>
+        <option value="Broker / scam / fake listing">Broker / scam / fake listing</option>
+        <option value="Spam or off-platform solicitation">Spam or off-platform solicitation</option>
+        <option value="Impersonation">Impersonation</option>
+        <option value="Other safety concern">Other safety concern</option>
+      </select>
+      <textarea x-model="reportDetails" rows="3" placeholder="Share optional details to help our safety team review..." class="input w-full text-sm"></textarea>
+      <div class="flex justify-end gap-2">
+        <button type="button" @click="reportModalOpen = false" class="px-4 py-2 rounded-xl text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">Cancel</button>
+        <button type="button" @click="sendReport()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold">Submit Report</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/js/api.js"></script>
+  <script src="assets/js/main.js"></script>
+  <script>
+    function publicProfileApp() {
+      return {
+        loading: true,
+        busy: false,
+        error: '',
+        profile: null,
+        tab: 'connections',
+        reportModalOpen: false,
+        reportReason: 'Broker / scam / fake listing',
+        reportDetails: '',
+        fallbackAvatar(name) {
+          return `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'Member')}&background=6366f1&color=fff`;
+        },
+        async init() {
+          const params = new URLSearchParams(window.location.search);
+          const id = params.get('id');
+          if (!id) {
+            this.error = 'No member ID provided.';
+            this.loading = false;
+            return;
+          }
+          await this.load(id);
+        },
+        async load(id) {
+          this.loading = true;
+          this.error = '';
+          try {
+            this.profile = await getPublicUserProfile(id);
+            if (!this.profile) this.error = 'Member profile not found.';
+          } catch (err) {
+            this.error = err.message || 'Unable to load this profile.';
+          } finally {
+            this.loading = false;
+            this.$nextTick(() => window.lucide && lucide.createIcons());
+          }
+        },
+        async connectUser(targetId, isHero) {
+          if (typeof fetchCurrentAuthUser === 'function') {
+            const me = await fetchCurrentAuthUser();
+            if (!me) { location.href = 'login.html?redirect=' + encodeURIComponent(location.href); return; }
+          }
+          this.busy = true;
+          try {
+            const conn = await sendConnectionRequest(targetId);
+            if (isHero) {
+              this.profile.connection = { connectionId: conn?.id, status: 'PENDING', state: 'pending_sent', direction: 'sent' };
+            } else {
+              const p = this.profile.connections.find(x => x.id === targetId);
+              if (p) p.connection = { connectionId: conn?.id, status: 'PENDING', state: 'pending_sent', direction: 'sent' };
+            }
+            if (typeof showToast === 'function') showToast('Connection request sent!', 'success');
+          } catch (e) { /* toast handled */ }
+          finally { this.busy = false; this.$nextTick(() => window.lucide && lucide.createIcons()); }
+        },
+        async cancelConnection(connId, isHero) {
+          this.busy = true;
+          try {
+            await deleteConnection(connId);
+            if (isHero) this.profile.connection = { connectionId: null, status: null, state: 'none', direction: null };
+            if (typeof showToast === 'function') showToast('Request cancelled.', 'info');
+          } finally { this.busy = false; }
+        },
+        async respondConnection(connId, status) {
+          this.busy = true;
+          try {
+            await respondToConnection(connId, status);
+            await this.load(this.profile.user.id);
+            if (typeof showToast === 'function') showToast(status === 'ACCEPTED' ? 'Connected!' : 'Request declined.', 'success');
+          } finally { this.busy = false; }
+        },
+        async startMessage(userId) {
+          try {
+            const chat = await createChat({ participantId: userId, contextTag: 'Direct Message' });
+            if (chat?.id) location.href = `chat.html?chatId=${encodeURIComponent(chat.id)}`;
+            else location.href = 'chat.html';
+          } catch (e) { location.href = 'chat.html'; }
+        },
+        async toggleBlock() {
+          const targetId = this.profile.user.id;
+          this.busy = true;
+          try {
+            if (this.profile.blockedByMe) {
+              await unblockUser(targetId);
+              if (typeof showToast === 'function') showToast('User unblocked.', 'success');
+            } else {
+              await blockUser(targetId, 'Blocked from profile page');
+              if (typeof showToast === 'function') showToast('User blocked.', 'info');
+            }
+            await this.load(targetId);
+          } finally { this.busy = false; }
+        },
+        async sendReport() {
+          try {
+            await submitReport({
+              targetType: 'USER',
+              targetId: this.profile.user.id,
+              reason: this.reportReason,
+              details: this.reportDetails,
+            });
+            this.reportModalOpen = false;
+            this.reportDetails = '';
+            if (typeof showToast === 'function') showToast('Report submitted. Thank you for keeping JhoomRahi safe.', 'success');
+          } catch (e) { /* toast handled */ }
+        }
+      };
+    }
+  </script>
+</body>
+</html>

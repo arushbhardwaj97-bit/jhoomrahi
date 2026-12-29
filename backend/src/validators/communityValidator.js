@@ -47,6 +47,17 @@ const createCommunityPostSchema = z
   })
   .strict();
 
+const updateCommunityPostSchema = z
+  .object({
+    content: z.string().trim().min(1, 'Post content cannot be empty.').max(2000).optional(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+    image: imageStringSchema.nullable().optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided to update.',
+  });
+
 const updateCommunitySchema = createCommunitySchema
   .partial()
   .strict()
@@ -68,5 +79,6 @@ module.exports = {
   createCommunitySchema,
   updateCommunitySchema,
   createCommunityPostSchema,
+  updateCommunityPostSchema,
   communityQuerySchema,
 };

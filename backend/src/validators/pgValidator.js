@@ -45,6 +45,9 @@ const createPgSchema = z
     images: z.array(imageStringSchema).max(10).optional().default([]),
     image: imageStringSchema.optional(),
     description: z.string().trim().max(2000).optional(),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
+    nearbyColleges: z.array(z.string().trim().min(1).max(100)).max(10).optional().default([]),
   })
   .strict();
 
@@ -69,7 +72,10 @@ const pgQuerySchema = z.object({
     .enum(['true', 'false'])
     .transform((val) => val === 'true')
     .optional(),
-  sortBy: z.enum(['newest', 'rent_asc', 'rent_desc', 'rating']).default('newest'),
+  lat: z.coerce.number().min(-90).max(90).optional(),
+  lng: z.coerce.number().min(-180).max(180).optional(),
+  maxDistanceKm: z.coerce.number().positive().max(200).optional(),
+  sortBy: z.enum(['newest', 'rent_asc', 'rent_desc', 'rating', 'distance']).default('newest'),
 });
 
 module.exports = {

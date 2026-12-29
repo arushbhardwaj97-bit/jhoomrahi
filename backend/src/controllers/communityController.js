@@ -295,7 +295,7 @@ const getCommunityPosts = asyncHandler(async (req, res, next) => {
   }
 
   const posts = await prisma.communityPost.findMany({
-    where: { communityId: req.params.id },
+    where: { communityId: req.params.id, moderationStatus: 'APPROVED' },
     orderBy: { createdAt: 'desc' },
     take: 50,
     include: { author: { select: PUBLIC_USER_SELECT } },
@@ -378,6 +378,67 @@ const toggleCommunityPostLike = asyncHandler(async (req, res, next) => {
   });
 });
 
+/**
+ * @desc    Update a community post (BOLA: author or ADMIN)
+ * @route   PUT /api/v1/communities/:id/posts/:postId
+ * @access  Private
+ */
+const updateCommunityPost = asyncHandler(async (req, res, next) => {
+  const existing = await prisma.communityPost.findFirst({
+    where: {
+      id: req.params.postId,
+      communityId: req.params.id,
+    },
+    select: { id: true, authorId: true },
+  });
+
+  if (!existing) {
+    return next(new AppError('Community post not found.', 404));
+  }
+
+  assertOwnerOrAdmin(existing.authorId, req.user, 'community post');
+
+  const post = await prisma.communityPost.update({
+    where: { id: existing.id },
+    data: req.body,
+    include: { author: { select: PUBLIC_USER_SELECT } },
+  });
+
+  return res.status(200).json({
+    success: true,
+    message: 'Post updated successfully.',
+    data: { post },
+  });
+});
+
+/**
+ * @desc    Delete a community post (BOLA: author or ADMIN)
+ * @route   DELETE /api/v1/communities/:id/posts/:postId
+ * @access  Private
+ */
+const deleteCommunityPost = asyncHandler(async (req, res, next) => {
+  const existing = await prisma.communityPost.findFirst({
+    where: {
+      id: req.params.postId,
+      communityId: req.params.id,
+    },
+    select: { id: true, authorId: true },
+  });
+
+  if (!existing) {
+    return next(new AppError('Community post not found.', 404));
+  }
+
+  assertOwnerOrAdmin(existing.authorId, req.user, 'community post');
+
+  await prisma.communityPost.delete({ where: { id: existing.id } });
+
+  return res.status(200).json({
+    success: true,
+    message: 'Post deleted successfully.',
+  });
+});
+
 module.exports = {
   getCommunities,
   getCommunityById,
@@ -388,5 +449,7 @@ module.exports = {
   leaveCommunity,
   getCommunityPosts,
   createCommunityPost,
+  updateCommunityPost,
+  deleteCommunityPost,
   toggleCommunityPostLike,
 };

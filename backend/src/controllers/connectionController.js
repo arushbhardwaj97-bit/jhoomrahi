@@ -3,6 +3,8 @@ const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
 const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
+const { isBlockedBetween } = require('../utils/blocks');
+const { createNotification } = require('../utils/notifications');
 
 /**
  * @desc    List connections involving the authenticated user
@@ -41,9 +43,18 @@ const getConnections = asyncHandler(async (req, res) => {
     prisma.connection.count({ where }),
   ]);
 
+  const enrichedConnections = connections.map((c) => {
+    const isSender = c.senderId === req.user.id;
+    return {
+      ...c,
+      direction: isSender ? 'sent' : 'received',
+      otherUser: isSender ? c.receiver : c.sender,
+    };
+  });
+
   return res.status(200).json({
     success: true,
-    data: { connections },
+    data: { connections: enrichedConnections },
     pagination: buildPaginationMeta(page, limit, total),
   });
 });
@@ -62,11 +73,19 @@ const sendConnectionRequest = asyncHandler(async (req, res, next) => {
 
   const receiver = await prisma.user.findUnique({
     where: { id: receiverId },
-    select: { id: true },
+    select: { id: true, name: true, isBanned: true, allowConnectionRequests: true },
   });
 
-  if (!receiver) {
+  if (!receiver || receiver.isBanned) {
     return next(new AppError('Target user not found.', 404));
+  }
+
+  if (await isBlockedBetween(prisma, req.user.id, receiverId)) {
+    return next(new AppError('You cannot send a connection request to this user.', 403));
+  }
+
+  if (receiver.allowConnectionRequests === false) {
+    return next(new AppError('This user is not accepting connection requests right now.', 403));
   }
 
   const existing = await prisma.connection.findFirst({
@@ -98,6 +117,15 @@ const sendConnectionRequest = asyncHandler(async (req, res, next) => {
       sender: { select: PUBLIC_USER_SELECT },
       receiver: { select: PUBLIC_USER_SELECT },
     },
+  });
+
+  await createNotification(prisma, {
+    userId: receiverId,
+    type: 'CONNECTION_REQUEST',
+    title: 'New connection request',
+    message: `${req.user.name} wants to connect with you on JhoomRahi.`,
+    link: '/profile.html?tab=connections',
+    metadata: { connectionId: connection.id, senderId: req.user.id },
   });
 
   return res.status(201).json({
@@ -142,6 +170,17 @@ const respondToConnection = asyncHandler(async (req, res, next) => {
       receiver: { select: PUBLIC_USER_SELECT },
     },
   });
+
+  if (req.body.status === 'ACCEPTED') {
+    await createNotification(prisma, {
+      userId: connection.senderId,
+      type: 'CONNECTION_ACCEPTED',
+      title: 'Connection accepted!',
+      message: `${req.user.name} accepted your connection request. You can now chat safely!`,
+      link: `/user.html?id=${req.user.id}`,
+      metadata: { connectionId: connection.id, userId: req.user.id },
+    });
+  }
 
   return res.status(200).json({
     success: true,

@@ -14,7 +14,17 @@ const SAFE_USER_SELECT = {
   lastStreakDate: true,
   avatar: true,
   city: true,
+  college: true,
   bio: true,
+  interests: true,
+  onboardingCompleted: true,
+  isPrivate: true,
+  showCity: true,
+  showSaved: true,
+  allowConnectionRequests: true,
+  warningCount: true,
+  isBanned: true,
+  banReason: true,
   createdAt: true,
 };
 
@@ -99,6 +109,15 @@ const protect = asyncHandler(async (req, res, next) => {
   if (!resolved) {
     return next(
       new AppError('Session is invalid or has been revoked. Please log in again.', 401)
+    );
+  }
+
+  if (resolved.user.isBanned) {
+    return next(
+      new AppError(
+        resolved.user.banReason || 'Your account has been suspended for policy violations.',
+        403
+      )
     );
   }
 

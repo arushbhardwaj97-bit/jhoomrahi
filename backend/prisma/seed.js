@@ -1,5 +1,7 @@
 require('dotenv').config();
+const bcrypt = require('bcrypt');
 const { PrismaClient } = require('@prisma/client');
+const { SEED_CITIES, SEED_DEMO_PGS } = require('./seedData');
 
 const prisma = new PrismaClient();
 
@@ -916,13 +918,19 @@ const SEED_PLACES = [
 
 async function seedPlaces() {
   console.log(`[Seed] Upserting ${SEED_PLACES.length} Discover places...`);
+  const now = new Date();
 
   for (const place of SEED_PLACES) {
     const { id, upvotes, downvotes, ...rest } = place;
+    const provenance = {
+      dataSource: 'curated_seed',
+      isDemoData: true,
+      lastVerifiedAt: now,
+    };
     await prisma.place.upsert({
       where: { id },
-      create: place,
-      update: rest,
+      create: { ...place, ...provenance },
+      update: { ...rest, ...provenance },
     });
   }
 
@@ -930,7 +938,132 @@ async function seedPlaces() {
   console.log(`[Seed] Done! Total places in database: ${total}`);
 }
 
-seedPlaces()
+async function seedCities() {
+  console.log(`[Seed] Upserting ${SEED_CITIES.length} real Indian cities, localities & colleges...`);
+  const now = new Date();
+
+  for (const cityDef of SEED_CITIES) {
+    const { localities = [], colleges = [], ...cityFields } = cityDef;
+    const city = await prisma.city.upsert({
+      where: { slug: cityFields.slug },
+      create: { ...cityFields, lastVerifiedAt: now },
+      update: { ...cityFields, lastVerifiedAt: now },
+    });
+
+    for (const loc of localities) {
+      await prisma.locality.upsert({
+        where: { cityId_name: { cityId: city.id, name: loc.name } },
+        create: { ...loc, cityId: city.id, dataSource: 'curated_public_reference', isDemoData: false, lastVerifiedAt: now },
+        update: { ...loc, dataSource: 'curated_public_reference', isDemoData: false, lastVerifiedAt: now },
+      });
+    }
+
+    for (const col of colleges) {
+      await prisma.college.upsert({
+        where: { cityId_name: { cityId: city.id, name: col.name } },
+        create: { ...col, cityId: city.id, dataSource: 'curated_public_reference', isDemoData: false, lastVerifiedAt: now },
+        update: { ...col, dataSource: 'curated_public_reference', isDemoData: false, lastVerifiedAt: now },
+      });
+    }
+  }
+  console.log('[Seed] Cities, localities & colleges ready.');
+}
+
+async function seedDemoListings() {
+  console.log(`[Seed] Upserting ${SEED_DEMO_PGS.length} clearly labeled demo PG listings...`);
+  const isProd = process.env.NODE_ENV === 'production';
+  const demoEmail = process.env.SEED_DEMO_OWNER_EMAIL || 'demo-owner@jhoomrahi.local';
+  const configuredDemoPass = process.env.SEED_DEMO_PASSWORD;
+  const crypto = require('crypto');
+  const demoPass = configuredDemoPass || (isProd ? crypto.randomBytes(24).toString('hex') : 'DemoPass@2026!');
+  const hashedDemoPassword = await bcrypt.hash(demoPass, 10);
+
+  const demoOwner = await prisma.user.upsert({
+    where: { email: demoEmail },
+    create: {
+      name: 'JhoomRahi Demo Host',
+      email: demoEmail,
+      password: hashedDemoPassword,
+      role: 'OWNER',
+      isVerified: true,
+      trustScore: 92,
+      city: 'Bengaluru',
+      bio: 'Curated demo account hosting clearly labeled sample listings.',
+      onboardingCompleted: true,
+    },
+    update: {},
+  });
+
+  // Safe ADMIN provisioning: uses ADMIN_EMAIL / ADMIN_PASSWORD (no weak hardcoded prod passwords)
+  const adminEmail = (process.env.ADMIN_EMAIL || process.env.SEED_ADMIN_EMAIL || '').trim().toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD || '';
+
+  if (adminEmail) {
+    const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail }, select: { id: true, role: true } });
+    if (existingAdmin) {
+      await prisma.user.update({
+        where: { id: existingAdmin.id },
+        data: { role: 'ADMIN', isVerified: true },
+      });
+      console.log(`[Seed] Promoted existing user ${adminEmail} to ADMIN (password unchanged).`);
+    } else if (adminPassword.length >= 12) {
+      const hashedAdminPassword = await bcrypt.hash(adminPassword, 12);
+      await prisma.user.create({
+        data: {
+          name: 'JhoomRahi Admin',
+          email: adminEmail,
+          password: hashedAdminPassword,
+          role: 'ADMIN',
+          isVerified: true,
+          trustScore: 100,
+          city: 'Bengaluru',
+          bio: 'Platform moderator & trust/safety administrator.',
+          onboardingCompleted: true,
+        },
+      });
+      console.log(`[Seed] Created ADMIN user ${adminEmail}.`);
+    } else {
+      console.warn(`[Seed] Skipping ADMIN creation for ${adminEmail}: set ADMIN_PASSWORD (min 12 chars) or register the user first and re-run seed.`);
+    }
+  } else if (!isProd) {
+    const localAdminEmail = 'admin@jhoomrahi.local';
+    await prisma.user.upsert({
+      where: { email: localAdminEmail },
+      create: {
+        name: 'JhoomRahi Local Admin',
+        email: localAdminEmail,
+        password: hashedDemoPassword,
+        role: 'ADMIN',
+        isVerified: true,
+        trustScore: 100,
+        city: 'Bengaluru',
+        bio: 'Local development administrator.',
+        onboardingCompleted: true,
+      },
+      update: {},
+    });
+    console.log(`[Seed] Local dev ADMIN ready: ${localAdminEmail}`);
+  }
+
+  const now = new Date();
+  for (const pg of SEED_DEMO_PGS) {
+    const { id, ...rest } = pg;
+    await prisma.pG.upsert({
+      where: { id },
+      create: { ...pg, ownerId: demoOwner.id, lastVerifiedAt: pg.isVerified ? now : null },
+      update: { ...rest, ownerId: demoOwner.id },
+    });
+  }
+  console.log('[Seed] Demo PG listings ready (explicitly marked isDemoData: true).');
+}
+
+async function main() {
+  await seedPlaces();
+  await seedCities();
+  await seedDemoListings();
+}
+
+main()
   .catch((err) => {
     console.error('[Seed] Failed:', err);
     process.exit(1);
