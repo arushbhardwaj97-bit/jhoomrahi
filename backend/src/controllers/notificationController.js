@@ -2,9 +2,10 @@ const prisma = require('../config/db');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const { getPaginationParams, buildPaginationMeta } = require('../utils/pagination');
+const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
 
 /**
- * @desc    List notifications for the authenticated user
+ * @desc    List notifications for the authenticated user (enriched with live connection request status)
  * @route   GET /api/v1/notifications
  * @access  Private
  */
@@ -27,9 +28,64 @@ const getNotifications = asyncHandler(async (req, res) => {
     }),
   ]);
 
+  // Enrich CONNECTION_REQUEST notifications with live connection status & safe sender info
+  const connectionIds = [];
+  const senderIds = [];
+  for (const n of notifications) {
+    if (n.type === 'CONNECTION_REQUEST' && n.metadata && typeof n.metadata === 'object') {
+      if (n.metadata.connectionId) connectionIds.push(n.metadata.connectionId);
+      if (n.metadata.senderId) senderIds.push(n.metadata.senderId);
+    }
+  }
+
+  let connectionMap = new Map();
+  let senderMap = new Map();
+
+  if (connectionIds.length > 0 && typeof prisma.connection?.findMany === 'function') {
+    const conns = await prisma.connection.findMany({
+      where: {
+        id: { in: Array.from(new Set(connectionIds)) },
+        receiverId: req.user.id,
+      },
+      select: { id: true, status: true, senderId: true },
+    });
+    connectionMap = new Map(conns.map((c) => [c.id, c]));
+  }
+
+  if (senderIds.length > 0 && typeof prisma.user?.findMany === 'function') {
+    const senders = await prisma.user.findMany({
+      where: {
+        id: { in: Array.from(new Set(senderIds)) },
+        isBanned: false,
+      },
+      select: PUBLIC_USER_SELECT,
+    });
+    senderMap = new Map(senders.map((u) => [u.id, u]));
+  }
+
+  const enriched = notifications.map((n) => {
+    if (n.type !== 'CONNECTION_REQUEST') return n;
+    const meta = n.metadata && typeof n.metadata === 'object' ? n.metadata : {};
+    const liveConn = meta.connectionId ? connectionMap.get(meta.connectionId) : null;
+    const sender = meta.senderId ? senderMap.get(meta.senderId) : null;
+    return {
+      ...n,
+      connectionId: meta.connectionId || null,
+      connectionStatus: liveConn ? liveConn.status : 'MISSING',
+      sender: sender || (meta.senderId
+        ? {
+            id: meta.senderId,
+            name: meta.senderName || 'Member',
+            avatar: meta.senderAvatar || null,
+            isVerified: false,
+          }
+        : null),
+    };
+  });
+
   return res.status(200).json({
     success: true,
-    data: { notifications, unreadCount },
+    data: { notifications: enriched, unreadCount },
     pagination: buildPaginationMeta(page, limit, total),
   });
 });

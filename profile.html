@@ -368,20 +368,24 @@
       </div>
 
       <!-- Quick Metrics Strip -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-6 mt-6 border-t border-slate-100 dark:border-slate-800/80">
-        <div class="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-6 mt-6 border-t border-slate-100 dark:border-slate-800/80">
+        <button type="button" @click="activeTab = 'saved'" class="text-left p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800 hover:border-indigo-300 transition-colors cursor-pointer">
           <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Saved PGs</p>
           <p class="text-xl sm:text-2xl font-heading font-bold text-slate-900 dark:text-white" x-text="savedPGs.length">0</p>
-        </div>
-        <div class="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
+        </button>
+        <button type="button" @click="activeTab = 'saved'" class="text-left p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800 hover:border-indigo-300 transition-colors cursor-pointer">
           <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Joined Trips</p>
           <p class="text-xl sm:text-2xl font-heading font-bold text-slate-900 dark:text-white" x-text="joinedTrips.length">0</p>
-        </div>
-        <div class="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
-          <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Network Connections</p>
-          <p class="text-xl sm:text-2xl font-heading font-bold text-lime-600 dark:text-lime-400" x-text="connectionsData.connections.length">0</p>
-        </div>
-        <div class="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800">
+        </button>
+        <button type="button" @click="activeTab = 'connections'" class="text-left p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800 hover:border-lime-400 transition-colors cursor-pointer">
+          <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Connections</p>
+          <p class="text-xl sm:text-2xl font-heading font-bold text-lime-600 dark:text-lime-400" x-text="connectionsCounts.accepted || connectionsData.connections.length">0</p>
+        </button>
+        <button type="button" @click="activeTab = 'views'; loadProfileVisits()" class="text-left p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800 hover:border-indigo-400 transition-colors cursor-pointer">
+          <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Profile Views</p>
+          <p class="text-xl sm:text-2xl font-heading font-bold text-indigo-600 dark:text-indigo-400" x-text="profileVisits.totalVisits">0</p>
+        </button>
+        <div class="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-800 col-span-2 sm:col-span-1">
           <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Trust Score</p>
           <p class="text-xl sm:text-2xl font-heading font-bold text-slate-900 dark:text-white" x-text="user.trustScore ?? 50">50</p>
         </div>
@@ -400,9 +404,19 @@
         <i data-lucide="users" class="w-4 h-4 text-lime-500"></i>
         <span>Connections</span>
         <span 
-          x-show="connectionsData.receivedRequests && connectionsData.receivedRequests.length > 0" 
+          x-show="connectionsCounts.pendingReceived > 0 || (connectionsData.receivedRequests && connectionsData.receivedRequests.length > 0)" 
           class="text-xs px-2 py-0.5 rounded-full bg-lime-400 text-slate-950 font-bold" 
-          x-text="connectionsData.receivedRequests.length">0</span>
+          x-text="connectionsCounts.pendingReceived || connectionsData.receivedRequests.length">0</span>
+      </button>
+
+      <button 
+        @click="activeTab = 'views'; loadProfileVisits()" 
+        type="button" 
+        class="flex items-center gap-2 py-3 px-4 border-b-2 font-heading font-semibold text-sm transition-all whitespace-nowrap cursor-pointer"
+        :class="activeTab === 'views' ? 'border-indigo-500 text-slate-900 dark:text-white font-bold' : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'">
+        <i data-lucide="eye" class="w-4 h-4 text-indigo-500"></i>
+        <span>Profile Views</span>
+        <span class="text-xs px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 font-bold" x-text="profileVisits.totalVisits">0</span>
       </button>
 
       <button 
@@ -1053,24 +1067,38 @@
     <!-- ======================================================================= -->
     <div x-show="activeTab === 'connections'" class="space-y-8" style="display: none;">
       
-      <!-- Sub-filter / View Switcher -->
+      <!-- Sub-filter / View Switcher (All / My Connections / Incoming / Outgoing) -->
       <div class="flex items-center justify-between gap-4 flex-wrap">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <button 
+            @click="connectionsSubFilter = 'accepted'" 
+            type="button" 
+            class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer"
+            :class="connectionsSubFilter === 'accepted' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'">
+            My Connections (<span x-text="connectionsCounts.accepted || connectionsData.connections.length"></span>)
+          </button>
+          <button 
+            @click="connectionsSubFilter = 'incoming'" 
+            type="button" 
+            class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5"
+            :class="connectionsSubFilter === 'incoming' ? 'bg-lime-400 text-slate-950 font-bold shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'">
+            <span>Incoming Requests</span>
+            <span class="w-2 h-2 rounded-full bg-lime-500 animate-pulse" x-show="connectionsData.receivedRequests.length > 0"></span>
+            <span x-text="'(' + (connectionsCounts.pendingReceived || connectionsData.receivedRequests.length) + ')'"></span>
+          </button>
+          <button 
+            @click="connectionsSubFilter = 'outgoing'" 
+            type="button" 
+            class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer"
+            :class="connectionsSubFilter === 'outgoing' ? 'bg-amber-400 text-slate-950 font-bold shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'">
+            Outgoing / Pending (<span x-text="connectionsCounts.pendingSent || connectionsData.sentRequests.length"></span>)
+          </button>
           <button 
             @click="connectionsSubFilter = 'all'" 
             type="button" 
             class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer"
-            :class="connectionsSubFilter === 'all' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'">
-            All Network (<span x-text="connectionsData.connections.length"></span>)
-          </button>
-          <button 
-            @click="connectionsSubFilter = 'pending'" 
-            type="button" 
-            class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5"
-            :class="connectionsSubFilter === 'pending' ? 'bg-lime-400 text-slate-950 font-bold shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'">
-            <span>Pending Requests</span>
-            <span class="w-2 h-2 rounded-full bg-lime-500 animate-pulse" x-show="connectionsData.receivedRequests.length > 0"></span>
-            <span x-text="'(' + connectionsData.receivedRequests.length + ')'"></span>
+            :class="connectionsSubFilter === 'all' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'">
+            All
           </button>
         </div>
 
@@ -1081,16 +1109,16 @@
       </div>
 
       <!-- SECTION 1: INCOMING CONNECTION REQUESTS (PENDING) -->
-      <div class="space-y-4" x-show="connectionsSubFilter === 'all' || connectionsSubFilter === 'pending'">
+      <div class="space-y-4" x-show="connectionsSubFilter === 'all' || connectionsSubFilter === 'incoming'">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <h3 class="font-heading font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
               <i data-lucide="user-plus" class="w-4 h-4 text-lime-500"></i>
-              <span>Connection Requests</span>
+              <span>Incoming Requests</span>
             </h3>
             <span class="text-xs px-2.5 py-0.5 rounded-full bg-lime-100 dark:bg-lime-950/80 text-lime-800 dark:text-lime-300 font-bold" x-text="connectionsData.receivedRequests.length + ' Pending'"></span>
           </div>
-          <span class="text-xs text-slate-400">Respond to expand your trusted circle</span>
+          <span class="text-xs text-slate-400 hidden sm:inline">Respond to expand your trusted circle</span>
         </div>
 
         <!-- Requests Grid -->
@@ -1098,35 +1126,26 @@
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <template x-for="req in connectionsData.receivedRequests" :key="req.id">
               <div class="card p-5 flex flex-col justify-between space-y-4 border border-slate-200/90 dark:border-slate-800/80">
-                <div class="flex items-start gap-3.5">
-                  <img :src="req.avatar" :alt="req.name" class="w-12 h-12 rounded-2xl object-cover ring-2 ring-lime-400/20 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=User&background=6366f1&color=fff';" loading="lazy" decoding="async">
+                <a :href="req.peerId ? ('user.html?id=' + encodeURIComponent(req.peerId)) : '#'" class="flex items-start gap-3.5 group min-w-0">
+                  <img :src="req.avatar" :alt="req.name" class="w-12 h-12 rounded-2xl object-cover ring-2 ring-lime-400/20 group-hover:ring-indigo-500 transition-all shadow-xs shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=User&background=6366f1&color=fff';" loading="lazy" decoding="async">
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center justify-between gap-1">
                       <div class="flex items-center gap-1 truncate">
-                        <h4 class="font-bold text-sm text-slate-900 dark:text-white truncate" x-text="req.name"></h4>
+                        <h4 class="font-bold text-sm text-slate-900 dark:text-white group-hover:text-indigo-600 truncate transition-colors" x-text="req.name"></h4>
                         <i x-show="req.verified" data-lucide="check-circle" class="w-3.5 h-3.5 text-lime-500 shrink-0"></i>
                       </div>
-                      <span class="text-[10px] text-slate-400" x-text="req.timeAgo"></span>
+                      <span class="text-[10px] text-slate-400 shrink-0" x-text="req.timeAgo"></span>
                     </div>
                     <p class="text-xs text-slate-600 dark:text-slate-300 truncate" x-text="req.role"></p>
-                    <p class="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
+                    <p class="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5" x-show="req.location">
                       <i data-lucide="map-pin" class="w-3 h-3 text-slate-400"></i>
                       <span x-text="req.location"></span>
-                      <span>•</span>
-                      <span x-text="req.mutuals + ' mutual connections'"></span>
                     </p>
                   </div>
-                </div>
+                </a>
 
-                <!-- Note attached to connection request -->
-                <template x-if="req.note">
-                  <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 text-xs text-slate-600 dark:text-slate-300 italic">
-                    "<span x-text="req.note"></span>"
-                  </div>
-                </template>
-
-                <!-- Actions: Accept / Decline -->
-                <div class="flex items-center gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                <!-- Actions: Visit / Accept / Decline / Block / Report -->
+                <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
                   <button 
                     @click="acceptRequest(req)" 
                     type="button" 
@@ -1140,6 +1159,22 @@
                     class="btn btn-secondary text-xs py-2 px-3.5 rounded-xl text-slate-500 hover:text-rose-600 hover:border-rose-200 dark:hover:border-rose-900/50 cursor-pointer">
                     <span>Decline</span>
                   </button>
+                  <button
+                    x-show="req.peerId"
+                    @click="blockConnectionPeer(req.peerId, req.name, req.id)"
+                    type="button"
+                    class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                    title="Block user">
+                    <i data-lucide="ban" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button
+                    x-show="req.peerId"
+                    @click="reportConnectionPeer(req.peerId, req.name)"
+                    type="button"
+                    class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer"
+                    title="Report user">
+                    <i data-lucide="flag" class="w-3.5 h-3.5"></i>
+                  </button>
                 </div>
               </div>
             </template>
@@ -1151,61 +1186,209 @@
           <div class="card p-8 text-center space-y-2 border-dashed border-slate-200 dark:border-slate-800">
             <i data-lucide="sparkles" class="w-8 h-8 text-lime-500 mx-auto"></i>
             <h4 class="font-bold text-sm text-slate-800 dark:text-slate-200">You're all caught up!</h4>
-            <p class="text-xs text-slate-500 dark:text-slate-400">No pending requests right now. Explore active flatmates and travel squads in Communities.</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400">No incoming requests right now. Explore active flatmates and travel squads in Communities.</p>
           </div>
         </template>
       </div>
 
-      <!-- SECTION 2: MY ACCEPTED CONNECTIONS -->
-      <div class="space-y-4" x-show="connectionsSubFilter === 'all'">
+      <!-- SECTION 2: OUTGOING / PENDING SENT REQUESTS -->
+      <div class="space-y-4" x-show="connectionsSubFilter === 'all' || connectionsSubFilter === 'outgoing'">
+        <div class="flex items-center justify-between">
+          <h3 class="font-heading font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
+            <i data-lucide="clock" class="w-4 h-4 text-amber-500"></i>
+            <span>Outgoing / Pending Requests (<span x-text="connectionsData.sentRequests.length"></span>)</span>
+          </h3>
+          <span class="text-xs text-slate-400 hidden sm:inline">Waiting for their response</span>
+        </div>
+
+        <template x-if="connectionsData.sentRequests && connectionsData.sentRequests.length > 0">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <template x-for="sent in connectionsData.sentRequests" :key="sent.id">
+              <div class="card p-4 space-y-3 flex flex-col justify-between">
+                <a :href="sent.peerId ? ('user.html?id=' + encodeURIComponent(sent.peerId)) : '#'" class="flex items-start gap-3 group min-w-0">
+                  <img :src="sent.avatar" :alt="sent.name" class="w-11 h-11 rounded-2xl object-cover ring-2 ring-amber-400/20 group-hover:ring-indigo-500 transition-all shadow-xs shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=User&background=6366f1&color=fff';" loading="lazy" decoding="async">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1 truncate">
+                      <h4 class="font-bold text-sm text-slate-900 dark:text-white group-hover:text-indigo-600 truncate transition-colors" x-text="sent.name"></h4>
+                      <i x-show="sent.verified" data-lucide="check-circle" class="w-3.5 h-3.5 text-lime-500 shrink-0"></i>
+                    </div>
+                    <p class="text-xs text-slate-600 dark:text-slate-300 truncate" x-text="sent.role"></p>
+                    <p class="text-[11px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">Pending</p>
+                  </div>
+                </a>
+                <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 text-xs">
+                  <a :href="sent.peerId ? ('user.html?id=' + encodeURIComponent(sent.peerId)) : '#'" class="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">View Profile</a>
+                  <button
+                    type="button"
+                    @click="cancelSentRequest(sent.id)"
+                    class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 font-semibold text-slate-600 dark:text-slate-300 transition-colors cursor-pointer">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </template>
+
+        <template x-if="!connectionsData.sentRequests || connectionsData.sentRequests.length === 0">
+          <div class="card p-6 text-center text-xs text-slate-500 dark:text-slate-400 border-dashed border-slate-200 dark:border-slate-800">
+            No outgoing pending requests.
+          </div>
+        </template>
+      </div>
+
+      <!-- SECTION 3: MY ACCEPTED CONNECTIONS -->
+      <div class="space-y-4" x-show="connectionsSubFilter === 'all' || connectionsSubFilter === 'accepted'">
         <div class="flex items-center justify-between">
           <h3 class="font-heading font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
             <i data-lucide="users" class="w-4 h-4 text-slate-600 dark:text-slate-400"></i>
-            <span>My Connections (<span x-text="connectionsData.connections.length"></span>)</span>
+            <span>My Connections (<span x-text="connectionsCounts.accepted || connectionsData.connections.length"></span>)</span>
           </h3>
-          <span class="text-xs text-slate-400">Verified co-travelers and flatmates</span>
+          <span class="text-xs text-slate-400 hidden sm:inline">Verified co-travelers and flatmates</span>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <template x-for="conn in connectionsData.connections" :key="conn.id">
-            <div class="card p-4 space-y-3 flex flex-col justify-between">
-              <div class="flex items-start gap-3">
-                <img :src="conn.avatar" :alt="conn.name" class="w-11 h-11 rounded-2xl object-cover ring-2 ring-slate-100 dark:ring-slate-800 shadow-xs" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=User&background=6366f1&color=fff';" loading="lazy" decoding="async">
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1 truncate">
-                    <h4 class="font-bold text-sm text-slate-900 dark:text-white truncate" x-text="conn.name"></h4>
-                    <i x-show="conn.verified" data-lucide="check-circle" class="w-3.5 h-3.5 text-lime-500 shrink-0"></i>
+        <template x-if="connectionsData.connections && connectionsData.connections.length > 0">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <template x-for="conn in connectionsData.connections" :key="conn.id">
+              <div class="card p-4 space-y-3 flex flex-col justify-between">
+                <a :href="conn.peerId ? ('user.html?id=' + encodeURIComponent(conn.peerId)) : '#'" class="flex items-start gap-3 group min-w-0">
+                  <img :src="conn.avatar" :alt="conn.name" class="w-11 h-11 rounded-2xl object-cover ring-2 ring-slate-100 dark:ring-slate-800 group-hover:ring-indigo-500 transition-all shadow-xs shrink-0" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=User&background=6366f1&color=fff';" loading="lazy" decoding="async">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1 truncate">
+                      <h4 class="font-bold text-sm text-slate-900 dark:text-white group-hover:text-indigo-600 truncate transition-colors" x-text="conn.name"></h4>
+                      <i x-show="conn.verified" data-lucide="check-circle" class="w-3.5 h-3.5 text-lime-500 shrink-0"></i>
+                    </div>
+                    <p class="text-xs text-slate-600 dark:text-slate-300 truncate" x-text="conn.role"></p>
+                    <p class="text-[11px] text-slate-400 truncate flex items-center gap-1 mt-0.5" x-show="conn.location">
+                      <i data-lucide="map-pin" class="w-3 h-3 text-slate-400"></i>
+                      <span x-text="conn.location"></span>
+                    </p>
                   </div>
-                  <p class="text-xs text-slate-600 dark:text-slate-300 truncate" x-text="conn.role"></p>
-                  <p class="text-[11px] text-slate-400 truncate flex items-center gap-1 mt-0.5">
-                    <i data-lucide="map-pin" class="w-3 h-3 text-slate-400"></i>
-                    <span x-text="conn.location"></span>
-                  </p>
-                </div>
-              </div>
+                </a>
 
-              <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs">
-                <span class="text-[11px] text-slate-400" x-text="'Connected ' + (conn.connectedSince || 'recently')"></span>
-                <div class="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    @click="messageConnection(conn)"
-                    :disabled="messagingPeerId === (conn.peerId || conn.id)"
-                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-600 hover:text-white font-semibold transition-colors cursor-pointer disabled:opacity-50"
-                    title="Direct Message">
-                    <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
-                    <span x-text="messagingPeerId === (conn.peerId || conn.id) ? 'Opening...' : 'Message'"></span>
-                  </button>
-                  <button @click="removeConnection(conn.id)" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer" title="Remove Connection">
-                    <i data-lucide="user-x" class="w-3.5 h-3.5"></i>
-                  </button>
+                <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 text-xs">
+                  <a :href="conn.peerId ? ('user.html?id=' + encodeURIComponent(conn.peerId)) : '#'" class="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0">Visit Profile</a>
+                  <div class="flex items-center gap-1">
+                    <button
+                      type="button"
+                      @click="messageConnection(conn)"
+                      :disabled="messagingPeerId === (conn.peerId || conn.id)"
+                      class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-600 hover:text-white font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                      title="Direct Message">
+                      <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
+                      <span x-text="messagingPeerId === (conn.peerId || conn.id) ? '...' : 'Message'"></span>
+                    </button>
+                    <button x-show="conn.peerId" @click="reportConnectionPeer(conn.peerId, conn.name)" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors cursor-pointer" title="Report User">
+                      <i data-lucide="flag" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button x-show="conn.peerId" @click="blockConnectionPeer(conn.peerId, conn.name, conn.id)" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer" title="Block User">
+                      <i data-lucide="ban" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button @click="removeConnection(conn.id)" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer" title="Remove Connection">
+                      <i data-lucide="user-x" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          </template>
-        </div>
+            </template>
+          </div>
+        </template>
+
+        <template x-if="!connectionsData.connections || connectionsData.connections.length === 0">
+          <div class="card p-8 text-center space-y-2 border-dashed border-slate-200 dark:border-slate-800">
+            <i data-lucide="users" class="w-8 h-8 text-indigo-400 mx-auto"></i>
+            <h4 class="font-bold text-sm text-slate-800 dark:text-slate-200">No connections yet</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Connect with flatmates, trip hosts, or campus community members to grow your network.</p>
+            <a href="stay/roommate-match.html" class="btn btn-primary inline-flex items-center gap-1.5 text-xs px-4 py-2 rounded-xl mt-2">Find Roommates</a>
+          </div>
+        </template>
       </div>
 
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- TAB 6: WHO VIEWED YOUR PROFILE (PRIVACY-AWARE)                          -->
+    <!-- ======================================================================= -->
+    <div x-show="activeTab === 'views'" class="space-y-6" style="display: none;">
+      <div class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 shadow-md space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 class="font-heading font-bold text-lg text-slate-900 dark:text-white flex items-center gap-2">
+              <i data-lucide="eye" class="w-5 h-5 text-indigo-500"></i>
+              <span>Who Viewed Your Profile</span>
+            </h3>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+              Deduplicated daily profile views. Blocked users and members with Private Profile enabled are never listed.
+            </p>
+          </div>
+          <div class="flex items-center gap-3 shrink-0">
+            <div class="px-3.5 py-2 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/70 dark:border-indigo-800 text-center">
+              <p class="text-lg font-heading font-extrabold text-indigo-600 dark:text-indigo-300 leading-none" x-text="profileVisits.totalVisits">0</p>
+              <p class="text-[10px] font-semibold text-slate-500 uppercase mt-0.5">Total Views</p>
+            </div>
+            <div class="px-3.5 py-2 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800 text-center">
+              <p class="text-lg font-heading font-extrabold text-emerald-600 dark:text-emerald-300 leading-none" x-text="profileVisits.uniqueViewers">0</p>
+              <p class="text-[10px] font-semibold text-slate-500 uppercase mt-0.5">Unique</p>
+            </div>
+          </div>
+        </div>
+
+        <p x-show="profileVisits.hiddenPrivateViews > 0" class="text-xs px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+          +<span class="font-bold" x-text="profileVisits.hiddenPrivateViews"></span> view(s) from members browsing with Private Profile enabled.
+        </p>
+
+        <template x-if="profileVisitsLoading">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div class="p-4 rounded-2xl bg-slate-100 dark:bg-slate-800 animate-pulse h-24"></div>
+            <div class="p-4 rounded-2xl bg-slate-100 dark:bg-slate-800 animate-pulse h-24"></div>
+            <div class="p-4 rounded-2xl bg-slate-100 dark:bg-slate-800 animate-pulse h-24"></div>
+          </div>
+        </template>
+
+        <template x-if="!profileVisitsLoading && profileVisits.recentVisitors.length > 0">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <template x-for="visit in profileVisits.recentVisitors" :key="visit.id">
+              <div class="card p-4 flex flex-col justify-between gap-3">
+                <a :href="'user.html?id=' + encodeURIComponent(visit.viewer.id)" class="flex items-start gap-3 group min-w-0">
+                  <img
+                    :src="visit.viewer.avatar || ('https://ui-avatars.com/api/?name=' + encodeURIComponent(visit.viewer.name || 'Member') + '&background=6366f1&color=fff')"
+                    :alt="visit.viewer.name"
+                    class="w-11 h-11 rounded-2xl object-cover ring-2 ring-slate-100 dark:ring-slate-800 group-hover:ring-indigo-500 transition-all shrink-0"
+                    loading="lazy" decoding="async">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1 truncate">
+                      <h4 class="font-bold text-sm text-slate-900 dark:text-white group-hover:text-indigo-600 truncate" x-text="visit.viewer.name"></h4>
+                      <i x-show="visit.viewer.isVerified" data-lucide="check-circle" class="w-3.5 h-3.5 text-emerald-500 shrink-0"></i>
+                    </div>
+                    <p class="text-xs text-slate-500 truncate" x-text="(typeof formatRoleLabel === 'function' ? formatRoleLabel(visit.viewer.role) : 'Member') + (visit.viewer.city ? ' • ' + visit.viewer.city : '')"></p>
+                    <p class="text-[11px] text-slate-400 mt-0.5" x-text="'Viewed ' + formatSessionTime(visit.visitedAt)"></p>
+                  </div>
+                </a>
+                <div class="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                  <a :href="'user.html?id=' + encodeURIComponent(visit.viewer.id)" class="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">Visit Profile</a>
+                  <button
+                    x-show="visit.connection?.state === 'none' || visit.connection?.state === 'declined'"
+                    type="button"
+                    @click="connectVisitor(visit)"
+                    class="px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer">
+                    Connect
+                  </button>
+                  <span x-show="visit.connection?.state === 'pending_sent'" class="px-2.5 py-1 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-semibold">Pending</span>
+                  <span x-show="visit.connection?.state === 'connected'" class="px-2.5 py-1 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold">Connected</span>
+                </div>
+              </div>
+            </template>
+          </div>
+        </template>
+
+        <template x-if="!profileVisitsLoading && profileVisits.recentVisitors.length === 0">
+          <div class="p-8 text-center rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 space-y-2">
+            <i data-lucide="eye-off" class="w-8 h-8 text-slate-400 mx-auto"></i>
+            <h4 class="font-bold text-sm text-slate-800 dark:text-slate-200">No visible profile views yet</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Share your listings, join a trip squad, or post in communities to get discovered.</p>
+          </div>
+        </template>
+      </div>
     </div>
 
     <!-- ======================================================================= -->
@@ -1345,6 +1528,9 @@
         savedSubFilter: "all",
         connectionsSubFilter: "all",
         connectionsData: { connections: [], receivedRequests: [], sentRequests: [] },
+        connectionsCounts: { accepted: 0, pendingReceived: 0, pendingSent: 0, declined: 0, total: 0 },
+        profileVisits: { totalVisits: 0, uniqueViewers: 0, hiddenPrivateViews: 0, recentVisitors: [] },
+        profileVisitsLoading: false,
         messagingPeerId: null,
         savedPGs: [],
         savedPGsList: [],
@@ -1477,43 +1663,20 @@
             avatar: this.user.avatar
           };
 
-          // Load Connections from backend API
-          if (authUser && typeof getConnections === "function") {
-            try {
-              const rows = await getConnections();
-              const mapped = { connections: [], receivedRequests: [], sentRequests: [] };
-              (Array.isArray(rows) ? rows : []).forEach((row) => {
-                const isSender = row.senderId === authUser.id;
-                const peer = isSender ? row.receiver : row.sender;
-                if (!peer) return;
-                const peerName = peer.name || "Member";
-                const peerObj = {
-                  id: row.id,
-                  peerId: peer.id,
-                  name: peerName,
-                  handle: peer.email ? `@${peer.email.split("@")[0]}` : "",
-                  role: typeof formatRoleLabel === "function" ? formatRoleLabel(peer.role) : (peer.role || "Member"),
-                  location: peer.city || "India",
-                  avatar: peer.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(peerName)}&background=6366f1&color=fff`,
-                  mutuals: 0,
-                  connectedSince: "recently",
-                  timeAgo: "recently",
-                  verified: Boolean(peer.isVerified),
-                  isBackend: true
-                };
-                if (row.status === "ACCEPTED") {
-                  mapped.connections.push(peerObj);
-                } else if (row.status === "PENDING") {
-                  if (isSender) mapped.sentRequests.push({ ...peerObj, status: "pending" });
-                  else mapped.receivedRequests.push(peerObj);
-                }
-              });
-              this.connectionsData = mapped;
-            } catch (connErr) {
-              this.connectionsData = { connections: [], receivedRequests: [], sentRequests: [] };
-            }
-          } else {
-            this.connectionsData = { connections: [], receivedRequests: [], sentRequests: [] };
+          // Load Connections from backend API (with accurate counts & pagination)
+          await this.loadConnections(authUser);
+
+          // Load profile views summary & recent visitors
+          if (authUser) {
+            this.loadProfileVisits();
+          }
+
+          // Keep Connections synced when user accepts/declines inside Navbar Notification Bell
+          if (!this._connSyncBound) {
+            this._connSyncBound = true;
+            window.addEventListener("jr:connections-updated", () => {
+              this.loadConnections(window.__currentUser || authUser);
+            });
           }
 
           // Load roommate preferences if the user has created a profile
@@ -1530,10 +1693,10 @@
             await this.loadSessions();
           }
 
-          // Check if tab is requested via URL query ?tab=connections|devices|...
+          // Check if tab is requested via URL query ?tab=connections|views|devices|...
           const urlParams = new URLSearchParams(window.location.search);
           const requestedTab = urlParams.get("tab");
-          if (["connections", "saved", "activity", "preferences", "trust", "devices"].includes(requestedTab)) {
+          if (["connections", "views", "saved", "activity", "preferences", "trust", "devices"].includes(requestedTab)) {
             this.activeTab = requestedTab;
           }
 
@@ -1542,54 +1705,206 @@
           });
         },
 
+        async loadConnections(authUser = window.__currentUser) {
+          if (!authUser) {
+            this.connectionsData = { connections: [], receivedRequests: [], sentRequests: [] };
+            this.connectionsCounts = { accepted: 0, pendingReceived: 0, pendingSent: 0, declined: 0, total: 0 };
+            return;
+          }
+          try {
+            let rows = [];
+            let counts = null;
+            if (typeof getConnectionsWithMeta === "function") {
+              const res = await getConnectionsWithMeta({ limit: 100 });
+              rows = res?.connections || [];
+              counts = res?.counts || null;
+            } else if (typeof getConnections === "function") {
+              rows = await getConnections({ limit: 100 });
+            }
+            const mapped = { connections: [], receivedRequests: [], sentRequests: [] };
+            (Array.isArray(rows) ? rows : []).forEach((row) => {
+              const isSender = row.senderId === authUser.id;
+              const peer = row.otherUser || (isSender ? row.receiver : row.sender);
+              if (!peer) return;
+              const peerName = peer.name || "Member";
+              const peerObj = {
+                id: row.id,
+                peerId: peer.id,
+                name: peerName,
+                role: typeof formatRoleLabel === "function" ? formatRoleLabel(peer.role) : "Member",
+                location: peer.city || "",
+                avatar: peer.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(peerName)}&background=6366f1&color=fff`,
+                connectedSince: row.updatedAt ? new Date(row.updatedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "recently",
+                timeAgo: row.createdAt ? this.formatSessionTime(row.createdAt) : "recently",
+                verified: Boolean(peer.isVerified),
+                isBackend: true
+              };
+              if (row.status === "ACCEPTED") {
+                mapped.connections.push(peerObj);
+              } else if (row.status === "PENDING") {
+                if (isSender) mapped.sentRequests.push({ ...peerObj, status: "pending" });
+                else mapped.receivedRequests.push(peerObj);
+              }
+            });
+            this.connectionsData = mapped;
+            this.connectionsCounts = counts || {
+              accepted: mapped.connections.length,
+              pendingReceived: mapped.receivedRequests.length,
+              pendingSent: mapped.sentRequests.length,
+              declined: 0,
+              total: mapped.connections.length + mapped.receivedRequests.length + mapped.sentRequests.length,
+            };
+          } catch (connErr) {
+            this.connectionsData = { connections: [], receivedRequests: [], sentRequests: [] };
+          }
+        },
+
+        async loadProfileVisits() {
+          if (typeof getMyProfileVisits !== "function") return;
+          this.profileVisitsLoading = true;
+          try {
+            const data = await getMyProfileVisits({ limit: 50 });
+            this.profileVisits = {
+              totalVisits: data?.totalVisits ?? 0,
+              uniqueViewers: data?.uniqueViewers ?? 0,
+              hiddenPrivateViews: data?.hiddenPrivateViews ?? 0,
+              recentVisitors: Array.isArray(data?.recentVisitors) ? data.recentVisitors : [],
+            };
+          } catch {
+            this.profileVisits = { totalVisits: 0, uniqueViewers: 0, hiddenPrivateViews: 0, recentVisitors: [] };
+          } finally {
+            this.profileVisitsLoading = false;
+            this.$nextTick(() => initLucideIcons());
+          }
+        },
+
+        async connectVisitor(visit) {
+          if (!visit?.viewer?.id || typeof sendConnectionRequest !== "function") return;
+          const prevConn = JSON.parse(JSON.stringify(visit.connection || { state: "none" }));
+          visit.connection = { connectionId: null, status: "PENDING", state: "pending_sent", direction: "sent" };
+          try {
+            const conn = await sendConnectionRequest(visit.viewer.id);
+            visit.connection = { connectionId: conn?.id || null, status: "PENDING", state: "pending_sent", direction: "sent" };
+            showToast(`Connection request sent to ${visit.viewer.name}!`, "success");
+            this.loadConnections();
+          } catch (err) {
+            visit.connection = prevConn;
+            showToast(err?.message || "Could not send request. Reverted.", "error");
+          }
+        },
+
         async acceptRequest(req) {
           if (!req) return;
-          if (req.isBackend && typeof respondToConnection === "function") {
-            try {
-              await respondToConnection(req.id, "ACCEPTED");
-            } catch (e) {
-              return;
-            }
-          }
+          const prevReceived = [...this.connectionsData.receivedRequests];
+          const prevConns = [...this.connectionsData.connections];
+          const prevCounts = { ...this.connectionsCounts };
+          // Optimistic update
           this.connectionsData.receivedRequests = this.connectionsData.receivedRequests.filter(r => r.id !== req.id);
           this.connectionsData.connections.unshift({
             id: req.id,
             peerId: req.peerId,
             name: req.name,
-            handle: req.handle || ("@" + req.name.toLowerCase().replace(/\s+/g, '_')),
             role: req.role,
             location: req.location,
             avatar: req.avatar,
-            mutuals: req.mutuals || 0,
             connectedSince: "Just now",
             verified: Boolean(req.verified),
             isBackend: Boolean(req.isBackend)
           });
-          if (!req.isBackend && typeof saveConnectionsData === "function") {
-            saveConnectionsData(this.connectionsData);
+          this.connectionsCounts.pendingReceived = Math.max(0, (this.connectionsCounts.pendingReceived || 1) - 1);
+          this.connectionsCounts.accepted = (this.connectionsCounts.accepted || 0) + 1;
+          try {
+            if (req.isBackend && typeof respondToConnection === "function") {
+              await respondToConnection(req.id, "ACCEPTED");
+            }
+            window.dispatchEvent(new CustomEvent("jr:notifications-refresh"));
+            if (typeof confetti === "function") {
+              confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
+            }
+            showToast(`Connected with ${req.name}!`, "success");
+          } catch (e) {
+            // Rollback on failure
+            this.connectionsData.receivedRequests = prevReceived;
+            this.connectionsData.connections = prevConns;
+            this.connectionsCounts = prevCounts;
+            showToast(e?.message || "Could not accept request. Reverted.", "error");
           }
-          if (typeof confetti === "function") {
-            confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
-          }
-          showToast(`Connected with ${req.name}!`, "success");
           this.$nextTick(() => initLucideIcons());
         },
 
         async declineRequest(reqId) {
+          const prevReceived = [...this.connectionsData.receivedRequests];
+          const prevCounts = { ...this.connectionsCounts };
           const target = this.connectionsData.receivedRequests.find(r => r.id === reqId);
-          if (target?.isBackend && typeof respondToConnection === "function") {
-            try {
-              await respondToConnection(reqId, "DECLINED");
-            } catch (e) {
-              return;
-            }
-          }
+          // Optimistic update
           this.connectionsData.receivedRequests = this.connectionsData.receivedRequests.filter(r => r.id !== reqId);
-          if (!target?.isBackend && typeof saveConnectionsData === "function") {
-            saveConnectionsData(this.connectionsData);
+          this.connectionsCounts.pendingReceived = Math.max(0, (this.connectionsCounts.pendingReceived || 1) - 1);
+          try {
+            if (target?.isBackend && typeof respondToConnection === "function") {
+              await respondToConnection(reqId, "DECLINED");
+            }
+            window.dispatchEvent(new CustomEvent("jr:notifications-refresh"));
+            showToast("Connection request declined", "info");
+          } catch (e) {
+            // Rollback
+            this.connectionsData.receivedRequests = prevReceived;
+            this.connectionsCounts = prevCounts;
+            showToast(e?.message || "Could not decline request. Reverted.", "error");
           }
-          showToast("Connection request declined", "info");
           this.$nextTick(() => initLucideIcons());
+        },
+
+        async cancelSentRequest(connId) {
+          const prevSent = [...this.connectionsData.sentRequests];
+          const prevCounts = { ...this.connectionsCounts };
+          // Optimistic update
+          this.connectionsData.sentRequests = this.connectionsData.sentRequests.filter(r => r.id !== connId);
+          this.connectionsCounts.pendingSent = Math.max(0, (this.connectionsCounts.pendingSent || 1) - 1);
+          try {
+            if (typeof deleteConnection === "function") {
+              await deleteConnection(connId);
+            }
+            showToast("Outgoing request cancelled.", "info");
+          } catch (e) {
+            // Rollback
+            this.connectionsData.sentRequests = prevSent;
+            this.connectionsCounts = prevCounts;
+            showToast(e?.message || "Could not cancel request. Reverted.", "error");
+          }
+          this.$nextTick(() => initLucideIcons());
+        },
+
+        async blockConnectionPeer(peerId, name, connId) {
+          if (!peerId || typeof blockUser !== "function") return;
+          const prevData = JSON.parse(JSON.stringify(this.connectionsData));
+          const prevCounts = { ...this.connectionsCounts };
+          this.connectionsData.connections = this.connectionsData.connections.filter(c => c.peerId !== peerId && c.id !== connId);
+          this.connectionsData.receivedRequests = this.connectionsData.receivedRequests.filter(r => r.peerId !== peerId && r.id !== connId);
+          this.connectionsData.sentRequests = this.connectionsData.sentRequests.filter(r => r.peerId !== peerId && r.id !== connId);
+          try {
+            await blockUser(peerId, "Blocked from connections list");
+            showToast(`${name || "User"} has been blocked.`, "info");
+            this.loadConnections();
+          } catch (e) {
+            this.connectionsData = prevData;
+            this.connectionsCounts = prevCounts;
+            showToast(e?.message || "Could not block user. Reverted.", "error");
+          }
+        },
+
+        async reportConnectionPeer(peerId, name) {
+          if (!peerId || typeof submitReport !== "function") return;
+          try {
+            await submitReport({
+              targetType: "USER",
+              targetId: peerId,
+              reason: "Reported from connections list",
+              details: `User reported ${name || peerId} from Connections tab.`,
+            });
+            showToast("Report submitted. Thank you for keeping JhoomRahi safe.", "success");
+          } catch (e) {
+            showToast(e?.message || "Could not submit report.", "error");
+          }
         },
 
         async messageConnection(conn) {
@@ -1626,19 +1941,21 @@
         },
 
         async removeConnection(connId) {
+          const prevConns = [...this.connectionsData.connections];
+          const prevCounts = { ...this.connectionsCounts };
           const target = this.connectionsData.connections.find(c => c.id === connId);
-          if (target?.isBackend && typeof deleteConnection === "function") {
-            try {
-              await deleteConnection(connId);
-            } catch (e) {
-              return;
-            }
-          }
           this.connectionsData.connections = this.connectionsData.connections.filter(c => c.id !== connId);
-          if (!target?.isBackend && typeof saveConnectionsData === "function") {
-            saveConnectionsData(this.connectionsData);
+          this.connectionsCounts.accepted = Math.max(0, (this.connectionsCounts.accepted || 1) - 1);
+          try {
+            if (target?.isBackend && typeof deleteConnection === "function") {
+              await deleteConnection(connId);
+            }
+            showToast("Removed connection", "info");
+          } catch (e) {
+            this.connectionsData.connections = prevConns;
+            this.connectionsCounts = prevCounts;
+            showToast(e?.message || "Failed to remove connection. Reverted.", "error");
           }
-          showToast("Removed connection", "info");
           this.$nextTick(() => initLucideIcons());
         },
 

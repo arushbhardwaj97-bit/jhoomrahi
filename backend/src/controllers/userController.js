@@ -201,11 +201,16 @@ const getPublicUserProfile = asyncHandler(async (req, res, next) => {
   let hostedTrips = [];
   let roommateProfile = null;
   let connectionsList = [];
+  let totalAcceptedConnections = 0;
 
   if (canSeeFullProfile && !target.isBanned) {
     const approvedFilter = isSelf || isAdmin ? {} : { moderationStatus: 'APPROVED' };
+    const connWhere = {
+      status: 'ACCEPTED',
+      OR: [{ senderId: targetId }, { receiverId: targetId }],
+    };
 
-    const [pgs, trips, roommate, acceptedConns] = await prisma.$transaction([
+    const [pgs, trips, roommate, acceptedConns, acceptedCount] = await prisma.$transaction([
       prisma.pG.findMany({
         where: { ownerId: targetId, ...approvedFilter },
         take: 12,
@@ -258,10 +263,7 @@ const getPublicUserProfile = asyncHandler(async (req, res, next) => {
         },
       }),
       prisma.connection.findMany({
-        where: {
-          status: 'ACCEPTED',
-          OR: [{ senderId: targetId }, { receiverId: targetId }],
-        },
+        where: connWhere,
         skip,
         take: limit,
         orderBy: { updatedAt: 'desc' },
@@ -270,11 +272,13 @@ const getPublicUserProfile = asyncHandler(async (req, res, next) => {
           receiver: { select: PUBLIC_USER_SELECT },
         },
       }),
+      prisma.connection.count({ where: connWhere }),
     ]);
 
     ownedPGs = pgs;
     hostedTrips = trips;
     roommateProfile = roommate;
+    totalAcceptedConnections = typeof acceptedCount === 'number' ? acceptedCount : acceptedConns.length;
 
     const peerUsers = acceptedConns.map((c) => (c.senderId === targetId ? c.receiver : c.sender));
     const viewerConnMap = viewerId
@@ -329,9 +333,9 @@ const getPublicUserProfile = asyncHandler(async (req, res, next) => {
     counts: {
       pgs: ownedPGs.length,
       trips: hostedTrips.length,
-      connections: connectionsList.length,
+      connections: totalAcceptedConnections,
     },
-    connectionsPagination: buildPaginationMeta(page, limit, connectionsList.length),
+    connectionsPagination: buildPaginationMeta(page, limit, totalAcceptedConnections),
   };
 
   if (cacheableAnon && !target.isPrivate && !target.isBanned) {
@@ -475,6 +479,185 @@ const unblockUser = asyncHandler(async (req, res, next) => {
   });
 });
 
+/**
+ * Returns YYYY-MM-DD UTC date string for daily visit deduplication.
+ */
+function getVisitDayKey(date = new Date()) {
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * @desc    Record a profile visit for an authenticated non-self viewer (deduped per viewer per day)
+ * @route   POST /api/v1/users/:id/visit
+ * @access  Private
+ */
+const recordProfileVisit = asyncHandler(async (req, res, next) => {
+  const targetId = req.params.id;
+  const viewerId = req.user.id;
+
+  if (targetId === viewerId) {
+    return res.status(200).json({
+      success: true,
+      data: { recorded: false, reason: 'self_view' },
+    });
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: { id: true, isBanned: true },
+  });
+
+  if (!target || target.isBanned) {
+    return next(new AppError('User profile not found.', 404));
+  }
+
+  // Respect blocks strictly — blocked interactions neither record nor leak existence
+  if (await isBlockedBetween(prisma, viewerId, targetId)) {
+    return res.status(200).json({
+      success: true,
+      data: { recorded: false, reason: 'blocked' },
+    });
+  }
+
+  const visitDay = getVisitDayKey();
+
+  const existing = await prisma.profileVisit.findUnique({
+    where: {
+      viewerId_viewedUserId_visitDay: {
+        viewerId,
+        viewedUserId: targetId,
+        visitDay,
+      },
+    },
+    select: { id: true },
+  });
+
+  if (existing) {
+    return res.status(200).json({
+      success: true,
+      data: { recorded: false, deduped: true, visitDay },
+    });
+  }
+
+  await prisma.profileVisit.upsert({
+    where: {
+      viewerId_viewedUserId_visitDay: {
+        viewerId,
+        viewedUserId: targetId,
+        visitDay,
+      },
+    },
+    update: { visitedAt: new Date() },
+    create: {
+      viewerId,
+      viewedUserId: targetId,
+      visitDay,
+    },
+  });
+
+  return res.status(201).json({
+    success: true,
+    data: { recorded: true, deduped: false, visitDay },
+  });
+});
+
+/**
+ * @desc    Get profile view count and recent visitors for the authenticated user
+ *          (respects blocks, bans, viewer privacy `isPrivate`, and masks ADMIN role)
+ * @route   GET /api/v1/users/me/visits
+ * @access  Private
+ */
+const getMyProfileVisits = asyncHandler(async (req, res) => {
+  const userId = req.user.id;
+  const { page, limit, skip } = getPaginationParams(req.query);
+  const blockedIds = await getBlockedUserIds(prisma, userId);
+  const blockedList = Array.from(blockedIds);
+
+  const visibleWhere = {
+    viewedUserId: userId,
+    ...(blockedList.length > 0 ? { viewerId: { notIn: blockedList } } : {}),
+    viewer: {
+      isBanned: false,
+      isPrivate: false,
+    },
+  };
+
+  const countWhere = {
+    viewedUserId: userId,
+    ...(blockedList.length > 0 ? { viewerId: { notIn: blockedList } } : {}),
+    viewer: {
+      isBanned: false,
+    },
+  };
+
+  const [visits, visibleTotal, totalVisits, distinctViewerRows] = await prisma.$transaction([
+    prisma.profileVisit.findMany({
+      where: visibleWhere,
+      skip,
+      take: limit,
+      orderBy: { visitedAt: 'desc' },
+      include: {
+        viewer: {
+          select: {
+            ...PUBLIC_USER_SELECT,
+            role: true,
+            city: true,
+            showCity: true,
+            isPrivate: true,
+          },
+        },
+      },
+    }),
+    prisma.profileVisit.count({ where: visibleWhere }),
+    prisma.profileVisit.count({ where: countWhere }),
+    prisma.profileVisit.findMany({
+      where: countWhere,
+      distinct: ['viewerId'],
+      select: { viewerId: true },
+    }),
+  ]);
+
+  const hiddenPrivateViews = Math.max(0, totalVisits - visibleTotal);
+
+  const viewerIds = visits.map((v) => v.viewerId);
+  const connMap = await buildConnectionStateMap(userId, viewerIds);
+
+  const recentVisitors = visits.map((v) => {
+    const viewer = v.viewer || {};
+    return {
+      id: v.id,
+      visitDay: v.visitDay,
+      visitedAt: v.visitedAt,
+      viewer: {
+        id: viewer.id,
+        name: viewer.name,
+        avatar: viewer.avatar,
+        role: sanitizePublicRole(viewer.role),
+        city: viewer.showCity ? viewer.city : null,
+        isVerified: Boolean(viewer.isVerified),
+        trustScore: viewer.trustScore ?? 50,
+      },
+      connection: connMap.get(viewer.id) || {
+        connectionId: null,
+        status: null,
+        state: 'none',
+        direction: null,
+      },
+    };
+  });
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      totalVisits,
+      uniqueViewers: Array.isArray(distinctViewerRows) ? distinctViewerRows.length : 0,
+      hiddenPrivateViews,
+      recentVisitors,
+    },
+    pagination: buildPaginationMeta(page, limit, visibleTotal),
+  });
+});
+
 module.exports = {
   searchUsers,
   getPublicUserProfile,
@@ -482,6 +665,9 @@ module.exports = {
   getBlockedUsers,
   blockUser,
   unblockUser,
+  recordProfileVisit,
+  getMyProfileVisits,
+  getVisitDayKey,
   buildConnectionStateMap,
   isBlockedBetween,
 };

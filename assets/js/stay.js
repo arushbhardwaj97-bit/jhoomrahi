@@ -542,8 +542,10 @@ function renderRoommatesList() {
           <!-- Profile Head -->
           <div class="flex items-start gap-4 mb-4">
             <div class="relative flex-shrink-0">
-              <img src="${r.avatar}" alt="${r.name}" loading="lazy" class="w-16 h-16 sm:w-18 sm:h-18 rounded-2xl object-cover ring-2 ring-indigo-500/20" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(r.name || 'User')}&background=6366f1&color=fff';" decoding="async">
-              <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900" title="Active today"></span>
+              ${r.userId ? `<a href="../user.html?id=${encodeURIComponent(r.userId)}" class="block rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500" title="View ${escapeStayHtml(r.name)}'s profile">` : ''}
+              <img src="${r.avatar}" alt="${escapeStayHtml(r.name)}" loading="lazy" class="w-16 h-16 sm:w-18 sm:h-18 rounded-2xl object-cover ring-2 ring-indigo-500/20 hover:ring-indigo-500 transition-all" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(r.name || 'User')}&background=6366f1&color=fff';" decoding="async">
+              ${r.userId ? `</a>` : ''}
+              <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900 pointer-events-none" title="Active today"></span>
             </div>
             <div class="min-w-0 flex-1">
               <a href="${r.userId ? `../user.html?id=${encodeURIComponent(r.userId)}` : '#'}" class="font-heading font-bold text-lg text-slate-900 dark:text-white truncate hover:text-indigo-600 transition-colors block">${escapeStayHtml(r.name)}${r.age ? `, ${escapeStayHtml(r.age)}` : ""}</a>
@@ -1446,13 +1448,18 @@ function renderPGListings() {
             </div>
           </div>
 
-          <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-            <div class="text-[11px] text-slate-500">
-              <span>Deposit: </span>
-              <span class="font-semibold text-slate-700 dark:text-slate-300">${item.displayDeposit || '1 Month'}</span>
+          <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div class="min-w-0 flex flex-col">
+              <div class="text-[11px] text-slate-500">
+                <span>Deposit: </span>
+                <span class="font-semibold text-slate-700 dark:text-slate-300">${item.displayDeposit || '1 Month'}</span>
+              </div>
+              ${item.host?.id
+                ? `<a href="../user.html?id=${encodeURIComponent(item.host.id)}" class="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline truncate">Host: ${escapeStayHtml(item.host?.name || 'Owner')}</a>`
+                : `<span class="text-[11px] text-slate-400 truncate">Host: ${escapeStayHtml(item.host?.name || 'Owner')}</span>`}
             </div>
 
-            <a href="detail.html?id=${item.id}" class="btn btn-primary text-xs py-1.5 px-3 rounded-xl flex items-center gap-1">
+            <a href="detail.html?id=${item.id}" class="btn btn-primary text-xs py-1.5 px-3 rounded-xl flex items-center gap-1 shrink-0">
               <span>View Details</span>
               <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
             </a>
@@ -1741,16 +1748,21 @@ async function connectWithHostFromDetail(hostId) {
   if (typeof requireLogin === "function" && !requireLogin("connect")) return;
   const btn = document.getElementById("detail-connect-host-btn");
   if (!btn || typeof sendConnectionRequest !== "function") return;
+  const prevHtml = btn.innerHTML;
+  // Optimistic update
   btn.disabled = true;
+  btn.innerHTML = `<span>Pending</span>`;
   try {
     await sendConnectionRequest(hostId);
-    btn.innerHTML = `<span>Pending</span>`;
     notify("Connection request sent!", "success");
   } catch (err) {
     if (err && err.status === 409) {
       btn.innerHTML = `<span>Connected / Pending</span>`;
     } else {
+      // Rollback on failure
+      btn.innerHTML = prevHtml;
       btn.disabled = false;
+      notify(err?.message || "Could not send request. Please try again.", "error");
     }
   }
 }

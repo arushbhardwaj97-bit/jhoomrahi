@@ -1391,17 +1391,69 @@ function renderNotifPanelBody(panel) {
     .map((n) => {
       const isUnread = !n.isRead;
       const timeLabel = formatRelativeTimeShort(n.createdAt);
+      const isConnReq = n.type === "CONNECTION_REQUEST";
+      const connId = n.connectionId || (n.metadata && n.metadata.connectionId) || "";
+      const connStatus = n.connectionStatus || (isConnReq && connId ? "PENDING" : "");
+      const senderId = (n.sender && n.sender.id) || (n.metadata && n.metadata.senderId) || "";
+      const senderName = (n.sender && n.sender.name) || (n.metadata && n.metadata.senderName) || "Member";
+      const senderAvatar =
+        (n.sender && n.sender.avatar) ||
+        (n.metadata && n.metadata.senderAvatar) ||
+        `https://ui-avatars.com/api/?name=${encodeURIComponent(senderName)}&background=6366f1&color=fff`;
+      const profileHref = senderId ? getAppRelativeHref(`/user.html?id=${encodeURIComponent(senderId)}`) : "";
+
+      const typeEmoji =
+        n.type === "CONNECTION_REQUEST"
+          ? "🤝"
+          : n.type === "CONNECTION_ACCEPTED"
+          ? "✅"
+          : n.type === "TRIP_JOINED"
+          ? "🧭"
+          : n.type === "SAFETY_WARNING"
+          ? "🛡️"
+          : n.type === "MODERATION_APPROVED"
+          ? "🎉"
+          : n.type === "MODERATION_REJECTED"
+          ? "⚠️"
+          : n.type === "VERIFICATION_GRANTED"
+          ? "✓"
+          : "🔔";
+
+      const actionHtml =
+        isConnReq && connId && connStatus === "PENDING"
+          ? `
+            <div class="flex items-center gap-2 mt-2" data-notif-actions>
+              <button type="button" class="jr-notif-action-btn is-accept" data-notif-conn-action="ACCEPTED" data-conn-id="${escapeHtml(connId)}" data-notif-id="${escapeHtml(n.id)}">Accept</button>
+              <button type="button" class="jr-notif-action-btn is-decline" data-notif-conn-action="DECLINED" data-conn-id="${escapeHtml(connId)}" data-notif-id="${escapeHtml(n.id)}">Decline</button>
+              ${profileHref ? `<a href="${escapeHtml(profileHref)}" class="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline ml-auto">Profile</a>` : ""}
+            </div>`
+          : isConnReq && connStatus === "ACCEPTED"
+          ? `<p class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 mt-1.5">Accepted ✓${profileHref ? ` · <a href="${escapeHtml(profileHref)}" class="underline">View Profile</a>` : ""}</p>`
+          : isConnReq && connStatus === "DECLINED"
+          ? `<p class="text-[10px] font-semibold text-slate-400 mt-1.5">Declined</p>`
+          : "";
+
+      const avatarHtml = senderId
+        ? `<a href="${escapeHtml(profileHref)}" class="shrink-0 mt-0.5" title="View ${escapeHtml(senderName)} profile">
+             <img src="${escapeHtml(senderAvatar)}" alt="${escapeHtml(senderName)}" class="w-9 h-9 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Member&background=6366f1&color=fff';">
+           </a>`
+        : `<span class="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-sm shrink-0 mt-0.5" aria-hidden="true">${typeEmoji}</span>`;
+
       return `
-        <button type="button" class="jr-notif-item ${isUnread ? "unread" : ""}" data-notif-id="${escapeHtml(n.id)}" data-notif-link="${escapeHtml(n.link || "")}">
+        <div class="jr-notif-item ${isUnread ? "unread" : ""}" data-notif-row="${escapeHtml(n.id)}">
           <span class="jr-notif-dot" style="opacity:${isUnread ? "1" : "0"};"></span>
+          ${avatarHtml}
           <div class="min-w-0 flex-1">
-            <div class="flex items-start justify-between gap-2">
-              <p class="text-xs font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(n.title || "Notification")}</p>
-              <span class="text-[10px] text-slate-400 shrink-0 tabular-nums">${escapeHtml(timeLabel)}</span>
-            </div>
-            <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">${escapeHtml(n.message || "")}</p>
+            <button type="button" class="w-full text-left cursor-pointer" data-notif-id="${escapeHtml(n.id)}" data-notif-link="${escapeHtml(n.link || "")}">
+              <div class="flex items-start justify-between gap-2">
+                <p class="text-xs font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(n.title || "Notification")}</p>
+                <span class="text-[10px] text-slate-400 shrink-0 tabular-nums">${escapeHtml(timeLabel)}</span>
+              </div>
+              <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">${escapeHtml(n.message || "")}</p>
+            </button>
+            ${actionHtml}
           </div>
-        </button>
+        </div>
       `;
     })
     .join("");
@@ -1497,6 +1549,51 @@ async function optimisticMarkAllNotifsRead() {
   }
 }
 
+async function optimisticRespondFromNotif(notifId, connId, status) {
+  const item = _notifState.items.find((n) => n.id === notifId);
+  const prevStatus = item ? item.connectionStatus : "PENDING";
+  const prevRead = item ? item.isRead : false;
+  const prevUnread = _notifState.unreadCount;
+
+  // Optimistic update
+  if (item) {
+    item.connectionStatus = status;
+    if (!item.isRead) {
+      item.isRead = true;
+      _notifState.unreadCount = Math.max(0, _notifState.unreadCount - 1);
+    }
+  }
+  renderAllNotifPanels();
+
+  try {
+    if (typeof respondToConnection !== "function") {
+      throw new Error("Connections API unavailable.");
+    }
+    await respondToConnection(connId, status);
+    if (typeof markNotificationRead === "function" && !prevRead && notifId) {
+      markNotificationRead(notifId).catch(() => {});
+    }
+    window.dispatchEvent(new CustomEvent("jr:connections-updated"));
+    if (typeof showToast === "function") {
+      showToast(
+        status === "ACCEPTED" ? "Connection accepted!" : "Connection request declined.",
+        status === "ACCEPTED" ? "success" : "info"
+      );
+    }
+  } catch (err) {
+    // Rollback on failure
+    if (item) {
+      item.connectionStatus = prevStatus;
+      item.isRead = prevRead;
+      _notifState.unreadCount = prevUnread;
+    }
+    renderAllNotifPanels();
+    if (typeof showToast === "function") {
+      showToast(err?.message || "Could not update request. Reverted.", "error");
+    }
+  }
+}
+
 function createNotifWidget(isCompact = false) {
   const wrapper = document.createElement("div");
   wrapper.className = "jr-notif-wrapper";
@@ -1512,13 +1609,19 @@ function createNotifWidget(isCompact = false) {
       <div class="jr-notif-header">
         <div class="min-w-0">
           <p class="font-heading font-bold text-sm text-slate-900 dark:text-white leading-none">Notifications</p>
-          <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Updates on requests, trips & safety</p>
+          <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Requests, trips, communities & safety</p>
         </div>
-        <button type="button" data-notif-mark-all class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-40 cursor-pointer shrink-0">
-          Mark all read
-        </button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" data-notif-mark-all class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-40 cursor-pointer">
+            Mark all read
+          </button>
+          <button type="button" data-notif-close class="sm:hidden p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer" aria-label="Close notifications">✕</button>
+        </div>
       </div>
       <div class="jr-notif-list" data-notif-list></div>
+      <div class="p-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 text-center">
+        <a href="${escapeHtml(getAppRelativeHref('/profile.html?tab=connections'))}" class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline">Manage All Connections →</a>
+      </div>
     </div>
   `;
 
@@ -1526,6 +1629,7 @@ function createNotifWidget(isCompact = false) {
   const panel = wrapper.querySelector("[data-notif-panel]");
   const badge = wrapper.querySelector("[data-notif-badge]");
   const markAllBtn = wrapper.querySelector("[data-notif-mark-all]");
+  const closeBtn = wrapper.querySelector("[data-notif-close]");
   const listEl = wrapper.querySelector("[data-notif-list]");
 
   _notifState.panels.push(panel);
@@ -1541,12 +1645,34 @@ function createNotifWidget(isCompact = false) {
     }
   });
 
+  if (closeBtn) {
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      _notifState.open = false;
+      toggleBtn.setAttribute("aria-expanded", "false");
+      renderAllNotifPanels();
+    });
+  }
+
   markAllBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     optimisticMarkAllNotifsRead();
   });
 
   listEl.addEventListener("click", (e) => {
+    const connBtn = e.target.closest("[data-notif-conn-action]");
+    if (connBtn) {
+      e.stopPropagation();
+      optimisticRespondFromNotif(
+        connBtn.getAttribute("data-notif-id"),
+        connBtn.getAttribute("data-conn-id"),
+        connBtn.getAttribute("data-notif-conn-action")
+      );
+      return;
+    }
+    if (e.target.closest("a")) {
+      return;
+    }
     const btn = e.target.closest("[data-notif-id]");
     if (!btn) return;
     e.stopPropagation();
@@ -1604,6 +1730,12 @@ function initNotificationsBell(user) {
         _notifState.open = false;
         renderAllNotifPanels();
       }
+    });
+    window.addEventListener("jr:notifications-refresh", () => {
+      if (_notifState.userId) fetchNotificationsState();
+    });
+    window.addEventListener("focus", () => {
+      if (_notifState.userId && _notifState.loaded) fetchNotificationsState();
     });
   }
 

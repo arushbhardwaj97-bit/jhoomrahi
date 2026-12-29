@@ -1438,6 +1438,31 @@ async function getConnections(filters = {}) {
 }
 
 /**
+ * Lists connections with full counts and pagination metadata.
+ * Route: GET /api/v1/connections
+ *
+ * @async
+ * @function getConnectionsWithMeta
+ * @param {Object} [filters={}] - { status, direction, page, limit }
+ * @returns {Promise<{connections: Array, counts: Object, pagination: Object|null}>}
+ */
+async function getConnectionsWithMeta(filters = {}) {
+  const qs = buildQueryString(filters);
+  const res = await apiRequest(`/connections${qs}`, { method: "GET", silent: true });
+  return {
+    connections: res?.data?.connections || [],
+    counts: res?.data?.counts || {
+      accepted: 0,
+      pendingReceived: 0,
+      pendingSent: 0,
+      declined: 0,
+      total: 0,
+    },
+    pagination: res?.pagination || null,
+  };
+}
+
+/**
  * Sends a roommate/travel connection request.
  * Route: POST /api/v1/connections
  *
@@ -1501,6 +1526,42 @@ async function getPublicUserProfile(userId) {
     fallbackToast: "Unable to load user profile.",
   });
   return res?.data || null;
+}
+
+/**
+ * Records a deduplicated daily profile visit for the authenticated viewer.
+ * Route: POST /api/v1/users/:id/visit
+ */
+async function recordProfileVisit(userId) {
+  if (!userId) return null;
+  try {
+    const res = await apiRequest(`/users/${encodeURIComponent(userId)}/visit`, {
+      method: "POST",
+      silent: true,
+    });
+    return res?.data || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Lists profile views and recent non-private, non-blocked visitors for current user.
+ * Route: GET /api/v1/users/me/visits
+ */
+async function getMyProfileVisits(filters = {}) {
+  const qs = buildQueryString(filters);
+  const res = await apiRequest(`/users/me/visits${qs}`, {
+    method: "GET",
+    silent: true,
+  });
+  return {
+    totalVisits: res?.data?.totalVisits ?? 0,
+    uniqueViewers: res?.data?.uniqueViewers ?? 0,
+    hiddenPrivateViews: res?.data?.hiddenPrivateViews ?? 0,
+    recentVisitors: res?.data?.recentVisitors || [],
+    pagination: res?.pagination || null,
+  };
 }
 
 async function blockUser(userId, reason = "") {

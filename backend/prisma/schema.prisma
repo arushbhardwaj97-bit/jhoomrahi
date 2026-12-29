@@ -136,6 +136,8 @@ model User {
   reportsResolved     Report[]          @relation("ReportResolver")
   notifications       Notification[]
   safetyEvents        ChatSafetyEvent[]
+  profileViewsMade    ProfileVisit[]    @relation("ProfileViewer")
+  profileViewsGot     ProfileVisit[]    @relation("ProfileViewed")
 
   // Many-to-Many
   joinedTrips    Trip[]          @relation("TripParticipants")
@@ -619,4 +621,20 @@ model IdempotencyKey {
 
   @@index([expiresAt])
   @@index([userId])
+}
+
+model ProfileVisit {
+  id           String   @id @default(uuid())
+  viewerId     String
+  viewedUserId String
+  visitDay     String   // UTC YYYY-MM-DD for per-viewer-per-day deduplication
+  visitedAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  viewer     User @relation("ProfileViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  viewedUser User @relation("ProfileViewed", fields: [viewedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([viewerId, viewedUserId, visitDay])
+  @@index([viewedUserId, visitedAt])
+  @@index([viewerId, visitedAt])
 }

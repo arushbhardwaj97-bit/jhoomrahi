@@ -128,6 +128,13 @@
           </div>
           <span class="w-2 h-2 rounded-full bg-lime-400 animate-pulse"></span>
         </a>
+        <a href="profile.html?tab=connections" class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
+          <div class="flex items-center gap-3">
+            <i data-lucide="user-plus" class="w-4 h-4 text-lime-500 shrink-0"></i>
+            <span>Connections</span>
+          </div>
+          <span x-show="stats.pendingRequestsCount > 0" class="px-1.5 py-0.5 rounded-full bg-lime-400 text-slate-950 text-[10px] font-bold" x-text="stats.pendingRequestsCount"></span>
+        </a>
         <a href="profile.html" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
           <i data-lucide="user" class="w-4 h-4 text-teal-500 shrink-0"></i>
           <span>Profile</span>
@@ -235,6 +242,10 @@
         <a href="travel/calendar.html" class="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors py-2">Travel</a>
         <a href="discover/city.html" class="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors py-2">Discover</a>
         <a href="community.html" class="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors py-2">Communities</a>
+        <a href="profile.html?tab=connections" class="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors py-2 flex items-center gap-1">
+          <span>Connections</span>
+          <span x-show="stats.pendingRequestsCount > 0" class="px-1.5 py-0.2 rounded-full bg-lime-400 text-slate-950 text-[10px] font-bold" x-text="stats.pendingRequestsCount"></span>
+        </a>
         
         <a href="chat.html" class="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 font-semibold py-2">
           <span>Chat</span>
@@ -342,23 +353,34 @@
       </div>
 
       <!-- Quick Metrics Strip with high-contrast text and bold numbers -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-8 pt-6 border-t border-indigo-100 dark:border-white/10">
-        <div class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 backdrop-blur-xs">
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Saved PGs</p>
-          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5"><span x-text="stats.savedListings">0</span> <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">saved</span></p>
-        </div>
-        <div class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 backdrop-blur-xs">
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Joined Trips</p>
-          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5"><span x-text="stats.tripsJoined">0</span> <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">squads</span></p>
-        </div>
-        <div class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 backdrop-blur-xs">
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Communities</p>
-          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5"><span x-text="stats.communitiesJoined">0</span> <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">joined</span></p>
-        </div>
-        <div class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 backdrop-blur-xs">
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Trust Score</p>
-          <p class="text-2xl sm:text-3xl font-extrabold font-heading text-emerald-600 dark:text-lime-400 mt-1.5"><span x-text="stats.trustScore">50</span> <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800" x-text="currentUser.verified ? 'verified' : 'starter'">starter</span></p>
-        </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4 mt-8 pt-6 border-t border-indigo-100 dark:border-white/10">
+        <a href="profile.html?tab=saved" class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors backdrop-blur-xs block">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Saved PGs</p>
+          <p class="text-2xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5"><span x-text="stats.savedListings">0</span></p>
+        </a>
+        <a href="profile.html?tab=saved" class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors backdrop-blur-xs block">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Joined Trips</p>
+          <p class="text-2xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5"><span x-text="stats.tripsJoined">0</span></p>
+        </a>
+        <a href="profile.html?tab=connections" class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 hover:border-lime-400 dark:hover:border-lime-600 transition-colors backdrop-blur-xs block">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Connections</p>
+          <p class="text-2xl font-extrabold font-heading text-indigo-600 dark:text-indigo-400 mt-1.5 flex items-center gap-1.5">
+            <span x-text="stats.connectionsCount">0</span>
+            <span x-show="stats.pendingRequestsCount > 0" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-lime-400 text-slate-950" x-text="'+' + stats.pendingRequestsCount + ' req'"></span>
+          </p>
+        </a>
+        <a href="profile.html?tab=views" class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors backdrop-blur-xs block">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Profile Views</p>
+          <p class="text-2xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5"><span x-text="stats.profileVisitsCount">0</span></p>
+        </a>
+        <a href="community.html" class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 hover:border-purple-300 dark:hover:border-purple-700 transition-colors backdrop-blur-xs block">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Communities</p>
+          <p class="text-2xl font-extrabold font-heading text-slate-900 dark:text-white mt-1.5"><span x-text="stats.communitiesJoined">0</span></p>
+        </a>
+        <a href="profile.html?tab=trust" class="bg-white/60 dark:bg-slate-800/40 p-3 sm:p-4 rounded-2xl border border-indigo-50 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-700 transition-colors backdrop-blur-xs block">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Trust Score</p>
+          <p class="text-2xl font-extrabold font-heading text-emerald-600 dark:text-lime-400 mt-1.5"><span x-text="stats.trustScore">50</span></p>
+        </a>
       </div>
     </div>
 

@@ -28,11 +28,27 @@
 </head>
 <body class="min-h-screen bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased" x-data="publicProfileApp()" x-init="init()">
 
-  <!-- Sticky Navbar -->
-  <header class="sticky top-0 z-40 nav-glass border-b border-slate-200/70 dark:border-slate-800/70">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+  <!-- Mobile App Header -->
+  <header class="mobile-app-header">
+    <div class="flex items-center gap-2 min-w-0">
+      <button type="button" onclick="history.length > 1 ? history.back() : (location.href='dashboard.html')" class="p-2 -ml-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0" aria-label="Back">
+        <i data-lucide="arrow-left" class="w-5 h-5"></i>
+      </button>
+      <span class="font-heading font-bold text-base truncate">Member Profile</span>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button type="button" data-theme-toggle class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-label="Toggle theme">
+        <i data-lucide="moon" class="w-4 h-4 hidden dark:block"></i>
+        <i data-lucide="sun" class="w-4 h-4 block dark:hidden"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Sticky Navbar (Desktop) -->
+  <header id="navbar" class="inner-nav-desktop hidden md:flex sticky top-0 z-40 nav-glass border-b border-slate-200/70 dark:border-slate-800/70">
+    <div class="max-w-6xl w-full mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
       <div class="flex items-center gap-3">
-        <button type="button" onclick="history.length > 1 ? history.back() : (location.href='dashboard.html')" class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" aria-label="Back">
+        <button type="button" onclick="history.length > 1 ? history.back() : (location.href='dashboard.html')" class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer" aria-label="Back">
           <i data-lucide="arrow-left" class="w-5 h-5"></i>
         </button>
         <a href="index.html" class="flex items-center gap-2 font-heading font-bold text-xl">
@@ -44,14 +60,19 @@
         <a href="stay/browse.html" class="hover:text-indigo-600">Stay</a>
         <a href="stay/roommate-match.html" class="hover:text-indigo-600">Roommates</a>
         <a href="travel/browse.html" class="hover:text-indigo-600">Travel</a>
-        <a href="discover/city.html" class="hover:text-indigo-600">Discover</a>
+        <a href="community.html" class="hover:text-indigo-600">Community</a>
+        <a href="profile.html?tab=connections" class="hover:text-indigo-600">Connections</a>
         <a href="chat.html" class="hover:text-indigo-600">Chat</a>
-        <a href="profile.html" class="hover:text-indigo-600">My Profile</a>
       </nav>
-      <button type="button" data-theme-toggle class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle theme">
-        <i data-lucide="moon" class="w-4 h-4 hidden dark:block"></i>
-        <i data-lucide="sun" class="w-4 h-4 block dark:hidden"></i>
-      </button>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" data-theme-toggle class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-label="Toggle theme">
+          <i data-lucide="moon" class="w-4 h-4 hidden dark:block"></i>
+          <i data-lucide="sun" class="w-4 h-4 block dark:hidden"></i>
+        </button>
+        <div data-nav-auth-slot>
+          <a href="login.html" class="btn btn-primary text-xs py-2 px-3.5 rounded-xl font-semibold">Log In</a>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -342,7 +363,22 @@
           this.error = '';
           try {
             this.profile = await getPublicUserProfile(id);
-            if (!this.profile) this.error = 'Member profile not found.';
+            if (!this.profile) {
+              this.error = 'Member profile not found.';
+            } else if (
+              !this.profile.isSelf &&
+              !this.profile.blockedByMe &&
+              !this.profile.blockedByThem &&
+              !this.profile.user?.isBanned &&
+              typeof fetchCurrentAuthUser === 'function' &&
+              typeof recordProfileVisit === 'function'
+            ) {
+              fetchCurrentAuthUser().then((me) => {
+                if (me && me.id && me.id !== id) {
+                  recordProfileVisit(id);
+                }
+              }).catch(() => {});
+            }
           } catch (err) {
             this.error = err.message || 'Unable to load this profile.';
           } finally {
@@ -387,11 +423,19 @@
           } finally { this.busy = false; }
         },
         async respondConnection(connId, status) {
+          const prevConn = JSON.parse(JSON.stringify(this.profile.connection || { state: 'none' }));
+          this.profile.connection = status === 'ACCEPTED'
+            ? { connectionId: connId, status: 'ACCEPTED', state: 'connected', direction: 'received' }
+            : { connectionId: null, status: null, state: 'none', direction: null };
           this.busy = true;
           try {
             await respondToConnection(connId, status);
+            window.dispatchEvent(new CustomEvent('jr:connections-updated'));
             await this.load(this.profile.user.id);
             if (typeof showToast === 'function') showToast(status === 'ACCEPTED' ? 'Connected!' : 'Request declined.', 'success');
+          } catch (e) {
+            this.profile.connection = prevConn;
+            if (typeof showToast === 'function') showToast(e?.message || 'Action failed. Reverted.', 'error');
           } finally { this.busy = false; }
         },
         async startMessage(userId) {

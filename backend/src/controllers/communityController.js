@@ -6,6 +6,7 @@ const { PUBLIC_USER_SELECT } = require('../utils/userSelect');
 const { assertOwnerOrAdmin } = require('../utils/ownership');
 const { processBodyImages } = require('../utils/uploadSecurity');
 const { cacheInvalidatePattern } = require('../utils/cache');
+const { createNotification } = require('../utils/notifications');
 
 const SORT_MAP = {
   popular: { membersCount: 'desc' },
@@ -219,6 +220,17 @@ const joinCommunity = asyncHandler(async (req, res) => {
       },
     });
   });
+
+  if (community.creatorId && community.creatorId !== req.user.id) {
+    await createNotification(prisma, {
+      userId: community.creatorId,
+      type: 'SYSTEM',
+      title: 'New community member',
+      message: `${req.user.name} joined "${community.name}".`,
+      link: `/community.html?id=${community.id}`,
+      metadata: { communityId: community.id, userId: req.user.id },
+    });
+  }
 
   return res.status(200).json({
     success: true,

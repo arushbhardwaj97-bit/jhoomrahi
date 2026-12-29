@@ -122,6 +122,10 @@ function dashboardApp() {
       savedListings: 0,
       tripsJoined: 0,
       communitiesJoined: 0,
+      connectionsCount: 0,
+      pendingRequestsCount: 0,
+      profileVisitsCount: 0,
+      uniqueViewersCount: 0,
       trustScore: 50
     },
     unreadMessagesCount: 0,
@@ -221,6 +225,28 @@ function dashboardApp() {
           }
         } else {
           this.stats.tripsJoined = 0;
+        }
+
+        if (authUser && typeof getConnectionsWithMeta === "function") {
+          try {
+            const connRes = await getConnectionsWithMeta({ limit: 1 });
+            this.stats.connectionsCount = connRes?.counts?.accepted ?? 0;
+            this.stats.pendingRequestsCount = connRes?.counts?.pendingReceived ?? 0;
+          } catch (e) {
+            this.stats.connectionsCount = 0;
+            this.stats.pendingRequestsCount = 0;
+          }
+        }
+
+        if (authUser && typeof getMyProfileVisits === "function") {
+          try {
+            const visitRes = await getMyProfileVisits({ limit: 1 });
+            this.stats.profileVisitsCount = visitRes?.totalVisits ?? 0;
+            this.stats.uniqueViewersCount = visitRes?.uniqueViewers ?? 0;
+          } catch (e) {
+            this.stats.profileVisitsCount = 0;
+            this.stats.uniqueViewersCount = 0;
+          }
         }
 
         // Load real recent chats for authenticated user
@@ -711,11 +737,18 @@ function chatApp() {
             : null);
       }
 
+      const senderObj = typeof rawMsg.sender === "object" && rawMsg.sender ? rawMsg.sender : null;
+      const senderName = senderObj?.name || "";
+      const senderAvatar = senderObj?.avatar || (senderName ? `https://ui-avatars.com/api/?name=${encodeURIComponent(senderName)}&background=6366f1&color=fff` : null);
+
       return {
         ...rawMsg,
         id: rawMsg.id || ("msg-" + Date.now()),
         sender: senderSide,
-        senderProfile: typeof rawMsg.sender === "object" ? rawMsg.sender : null,
+        senderId: senderUserId || null,
+        senderName,
+        senderAvatar,
+        senderProfile: senderObj,
         type: normalizedType,
         sticker: matchedSticker,
         gif: matchedGif,
@@ -733,6 +766,9 @@ function chatApp() {
       const currentUserId = this.currentUser?.id;
       const participants = Array.isArray(rawChat.participants) ? rawChat.participants : [];
       const otherParticipant = participants.find(p => p.id !== currentUserId) || participants[0] || null;
+      const otherUserId = (!rawChat.isGroup && otherParticipant?.id && otherParticipant.id !== currentUserId)
+        ? otherParticipant.id
+        : (otherParticipant?.id && otherParticipant.id !== currentUserId ? otherParticipant.id : null);
 
       const displayName = (rawChat.isGroup && rawChat.name)
         ? rawChat.name
@@ -753,6 +789,7 @@ function chatApp() {
 
       return {
         ...rawChat,
+        otherUserId,
         name: displayName,
         avatar: rawChat.avatar || otherParticipant?.avatar || fallbackAvatar,
         role: formattedRole,
@@ -813,15 +850,60 @@ function chatApp() {
       this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
     },
 
-    toggleBlockUser() {
+    async toggleBlockUser() {
       if (!this.activeChat) return;
-      this.activeChat.isBlocked = !this.activeChat.isBlocked;
+      const targetId = this.activeChat.otherUserId || null;
+      const prevBlocked = Boolean(this.activeChat.isBlocked);
+      const nextBlocked = !prevBlocked;
+      this.activeChat.isBlocked = nextBlocked;
       this.showChatDropdown = false;
 
-      if (typeof showToast === "function") {
-        showToast(this.activeChat.isBlocked ? `🚫 ${this.activeChat.name} has been blocked.` : `✓ ${this.activeChat.name} has been unblocked.`, "warning");
+      if (targetId && typeof blockUser === "function" && typeof unblockUser === "function") {
+        try {
+          if (nextBlocked) {
+            await blockUser(targetId, "Blocked from chat");
+          } else {
+            await unblockUser(targetId);
+          }
+          if (typeof showToast === "function") {
+            showToast(nextBlocked ? `🚫 ${this.activeChat.name} has been blocked.` : `✓ ${this.activeChat.name} has been unblocked.`, "warning");
+          }
+        } catch (err) {
+          this.activeChat.isBlocked = prevBlocked;
+          if (typeof showToast === "function") {
+            showToast(err?.message || "Failed to update block status. Reverted.", "error");
+          }
+        }
+      } else if (typeof showToast === "function") {
+        showToast(nextBlocked ? `🚫 ${this.activeChat.name} has been blocked.` : `✓ ${this.activeChat.name} has been unblocked.`, "warning");
       }
       this.$nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+    },
+
+    async reportActiveUser() {
+      if (!this.activeChat || !this.activeChat.otherUserId) return;
+      this.showChatDropdown = false;
+      if (typeof submitReport !== "function") return;
+      try {
+        await submitReport({
+          targetType: "USER",
+          targetId: this.activeChat.otherUserId,
+          reason: "Safety concern from chat",
+          details: `Reported from conversation ${this.activeChat.id}`,
+        });
+        if (typeof showToast === "function") {
+          showToast("Report submitted. Our safety team will review it.", "success");
+        }
+      } catch (err) {
+        if (typeof showToast === "function") {
+          showToast(err?.message || "Could not submit report.", "error");
+        }
+      }
+    },
+
+    profileUrlFor(userId) {
+      if (!userId) return "";
+      return `user.html?id=${encodeURIComponent(userId)}`;
     },
 
     get unreadChatsCount() {
@@ -2249,7 +2331,9 @@ function communityApp() {
         return;
       }
       if (!author || !author.name) return;
-      if (this.connectionStatuses[author.name] === "pending" || this.connectionStatuses[author.name] === "connected") {
+      const statusKey = author.id || author.name;
+      const currentStatus = this.connectionStatuses[author.id] || this.connectionStatuses[author.name];
+      if (currentStatus === "pending" || currentStatus === "connected") {
         return;
       }
       if (!author.id || typeof sendConnectionRequest !== "function") {
@@ -2259,18 +2343,33 @@ function communityApp() {
         return;
       }
 
+      const prevStatuses = { ...this.connectionStatuses };
+      // Optimistic update
+      this.connectionStatuses = {
+        ...this.connectionStatuses,
+        [author.name]: "pending",
+        [author.id]: "pending"
+      };
+
       try {
         await sendConnectionRequest(author.id);
-        this.connectionStatuses = {
-          ...this.connectionStatuses,
-          [author.name]: "pending",
-          [author.id]: "pending"
-        };
-
         if (typeof showToast === "function") {
           showToast(`Connection request sent to ${author.name}!`, "success");
         }
       } catch (err) {
+        if (err && err.status === 409) {
+          this.connectionStatuses = {
+            ...this.connectionStatuses,
+            [author.name]: "pending",
+            [author.id]: "pending"
+          };
+        } else {
+          // Rollback on failure
+          this.connectionStatuses = prevStatuses;
+          if (typeof showToast === "function") {
+            showToast(err?.message || "Could not send request. Reverted.", "error");
+          }
+        }
         console.error("Connection request failed:", err);
       }
 
